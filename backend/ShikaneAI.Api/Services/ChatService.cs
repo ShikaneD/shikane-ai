@@ -7,7 +7,7 @@ using ShikaneAI.Api.Domain;
 
 namespace ShikaneAI.Api.Services;
 
-public record ChatRequest(Guid? ConversationId, string? Message, bool UseWebSearch = false);
+public record ChatRequest(Guid? ConversationId, string? Message, bool UseWebSearch = false, Guid? ProjectId = null);
 public record ChatEvent(string Type, object Data);
 
 /// <summary>SHIKANE AI itself: owns conversations, context and the system prompt; uses ILlmProvider for generation.</summary>
@@ -29,7 +29,13 @@ public class ChatService(
             conv = await db.Conversations.FindAsync([id], ct) ?? throw new KeyNotFoundException("Conversation not found.");
         else
         {
-            conv = new Conversation { Title = text.Length <= 48 ? text : text[..48].TrimEnd() + "…" };
+            if (req.ProjectId is { } projectId && !await db.Projects.AnyAsync(p => p.Id == projectId, ct))
+                throw new KeyNotFoundException("Project not found.");
+            conv = new Conversation
+            {
+                Title = text.Length <= 48 ? text : text[..48].TrimEnd() + "…",
+                ProjectId = req.ProjectId
+            };
             db.Conversations.Add(conv);
         }
 

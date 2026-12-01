@@ -1,4 +1,6 @@
-export interface Conv { id: string; title: string; updatedAt: string }
+export interface Conv { id: string; title: string; updatedAt: string; isPinned: boolean; projectId: string | null }
+export interface Project { id: string; name: string; createdAt: string; isPinned: boolean }
+export interface Artifact { id: string; conversationId: string; conversationTitle: string; content: string; createdAt: string }
 export interface Msg { id: string; role: 'user' | 'assistant'; content: string; error?: boolean }
 export interface Settings {
   assistant: string; tagline: string; greeting: string
@@ -8,20 +10,32 @@ export interface Settings {
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, init)
-  if (!r.ok) throw new Error(`Request failed (${r.status})`)
+  if (!r.ok) {
+    const body: unknown = await r.json().catch(() => null)
+    const message = typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+      ? body.error
+      : `Request failed (${r.status})`
+    throw new Error(message)
+  }
   return r.status === 204 ? (undefined as T) : r.json()
 }
 
 export const api = {
   settings: () => json<Settings>('/api/settings'),
-  conversations: () => json<Conv[]>('/api/conversations'),
-  conversation: (id: string) => json<{ id: string; title: string; messages: Msg[] }>(`/api/conversations/${id}`),
+  conversations: (query = '') => json<Conv[]>(`/api/conversations${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+  conversation: (id: string) => json<{ id: string; title: string; projectId: string | null; messages: Msg[] }>(`/api/conversations/${id}`),
   remove: (id: string) => json<void>(`/api/conversations/${id}`, { method: 'DELETE' }),
+  projects: () => json<Project[]>('/api/projects'),
+  createProject: (name: string) => json<Project>('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }),
+  pinProject: (id: string, isPinned: boolean) => json<void>(`/api/projects/${id}/pin`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isPinned }) }),
+  pinConversation: (id: string, isPinned: boolean) => json<void>(`/api/conversations/${id}/pin`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isPinned }) }),
+  setConversationProject: (id: string, projectId: string | null) => json<void>(`/api/conversations/${id}/project`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId }) }),
+  artifacts: () => json<Artifact[]>('/api/artifacts'),
 }
 
 /** Reads SHIKANE AI's streamed reply (Server-Sent Events) and reports each event. */
 export async function streamChat(
-  body: { conversationId: string | null; message: string; useWebSearch: boolean },
+  body: { conversationId: string | null; projectId: string | null; message: string; useWebSearch: boolean },
   on: (type: string, data: any) => void,
   signal: AbortSignal,
 ) {
