@@ -21,7 +21,17 @@ interface Props {
 export default function ChatView({ messages, busy, onSend, onStop }: Props) {
   const [text, setText] = useState('')
   const endRef = useRef<HTMLDivElement>(null)
+  const taRef = useRef<HTMLTextAreaElement>(null)
+
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [messages])
+
+  // Grow the input with its content (up to 160px), then scroll inside it.
+  useEffect(() => {
+    const el = taRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
+  }, [text])
 
   const submit = () => {
     const t = text.trim()
@@ -52,7 +62,7 @@ export default function ChatView({ messages, busy, onSend, onStop }: Props) {
           <div className="mx-auto max-w-3xl space-y-8 px-6 py-8">
             {messages.map(m => m.role === 'user' ? (
               <div key={m.id} className="flex justify-end">
-                <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-ink px-4 py-2.5 text-mist">{m.content}</p>
+                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-ink px-4 py-2.5 text-mist">{m.content}</p>
               </div>
             ) : (
               <div key={m.id} className="flex gap-3">
@@ -77,10 +87,11 @@ export default function ChatView({ messages, busy, onSend, onStop }: Props) {
       <div className="border-t border-rule bg-mist px-6 py-4">
         <div className="mx-auto flex max-w-3xl items-end gap-3">
           <textarea
+            ref={taRef}
             value={text} rows={1} placeholder="Message SHIKANE AI"
             onChange={e => setText(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
-            className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border border-rule bg-white px-4 py-2.5 outline-none focus:border-patina"
+            className="max-h-40 min-h-[44px] flex-1 resize-none overflow-y-auto rounded-xl border border-rule bg-white px-4 py-2.5 outline-none focus:border-patina"
           />
           {busy ? (
             <button onClick={onStop} className="h-[44px] rounded-xl border border-ink px-5 text-sm font-medium hover:bg-mist-deep">Stop</button>
