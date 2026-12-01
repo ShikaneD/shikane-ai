@@ -1,10 +1,14 @@
 {
   "name": "SHIKANE AI",
-  "image": "mcr.microsoft.com/devcontainers/dotnet:1-8.0-bookworm",
+  "build": { "dockerfile": "Dockerfile" },
   "features": {
-    "ghcr.io/devcontainers/features/node:1": { "version": "20" },
+    "ghcr.io/devcontainers/features/node:1": { "version": "20", "installYarnUsingApt": false },
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },
+  "overrideFeatureInstallOrder": [
+    "ghcr.io/devcontainers/features/docker-in-docker",
+    "ghcr.io/devcontainers/features/node"
+  ],
   "containerEnv": { "ASPNETCORE_ENVIRONMENT": "Development" },
   "secrets": {
     "GROQ_API_KEY": { "description": "Groq API key used by SHIKANE AI." },
