@@ -1,7 +1,20 @@
+
 #!/usr/bin/env bash
-# Runs every time the Codespace starts: bring up SQL Server only.
+# Runs every time the Codespace starts: start SQL Server and configure API secrets.
+
+API=backend/ShikaneAI.Api
+
+# Start SQL Server if its password is available.
 if [ -z "$SA_PASSWORD" ]; then
-  echo "SA_PASSWORD is not set, so SQL Server was not started. Add it as a Codespaces secret."
-  exit 0
+  echo "SA_PASSWORD is not set, so SQL Server was not started."
+else
+  docker compose up db -d
 fi
-docker compose up db -d
+
+# Configure Tavily securely using .NET User Secrets.
+if [ -n "$TAVILY_API_KEY" ]; then
+  dotnet user-secrets set "Tavily:ApiKey" "$TAVILY_API_KEY" --project "$API" >/dev/null
+  echo "Tavily API key configured in .NET User Secrets."
+else
+  echo "TAVILY_API_KEY is not available. Web search remains disabled."
+fi

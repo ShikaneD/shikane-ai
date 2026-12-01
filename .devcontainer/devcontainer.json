@@ -1,26 +1,52 @@
+
 {
   "name": "SHIKANE AI",
-  "build": { "dockerfile": "Dockerfile" },
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
   "features": {
-    "ghcr.io/devcontainers/features/node:1": { "version": "20", "installYarnUsingApt": false },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "20",
+      "installYarnUsingApt": false
+    },
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },
   "overrideFeatureInstallOrder": [
     "ghcr.io/devcontainers/features/docker-in-docker",
     "ghcr.io/devcontainers/features/node"
   ],
-  "containerEnv": { "ASPNETCORE_ENVIRONMENT": "Development" },
+  "containerEnv": {
+    "ASPNETCORE_ENVIRONMENT": "Development"
+  },
   "secrets": {
-    "GROQ_API_KEY": { "description": "Groq API key used by SHIKANE AI." },
-    "SA_PASSWORD": { "description": "Strong password for the development SQL Server (sa account)." },
-    "GROQ_MODEL": { "description": "Optional. Defaults to llama-3.3-70b-versatile." }
+    "GROQ_API_KEY": {
+      "description": "Groq API key used by SHIKANE AI."
+    },
+    "SA_PASSWORD": {
+      "description": "Strong password for the development SQL Server (sa account)."
+    },
+    "GROQ_MODEL": {
+      "description": "Optional. Defaults to openai/gpt-oss-120b."
+    },
+    "TAVILY_API_KEY": {
+      "description": "Tavily API key used for SHIKANE AI web search."
+    }
   },
   "forwardPorts": [5173, 5080, 8081, 1433],
   "portsAttributes": {
-    "5173": { "label": "SHIKANE AI web (dev)", "onAutoForward": "notify" },
-    "5080": { "label": "SHIKANE AI API" },
-    "8081": { "label": "SHIKANE AI web (Docker)" },
-    "1433": { "label": "SQL Server" }
+    "5173": {
+      "label": "SHIKANE AI web (dev)",
+      "onAutoForward": "notify"
+    },
+    "5080": {
+      "label": "SHIKANE AI API"
+    },
+    "8081": {
+      "label": "SHIKANE AI web (Docker)"
+    },
+    "1433": {
+      "label": "SQL Server"
+    }
   },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "postStartCommand": "bash .devcontainer/post-start.sh",

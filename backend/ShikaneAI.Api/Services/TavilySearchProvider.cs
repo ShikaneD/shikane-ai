@@ -11,13 +11,13 @@ public sealed class TavilyOptions
 
 public sealed record WebSearchSource(string Title, string Url, string Content);
 
-public sealed class WebSearchException(string message) : Exception(message);
+public sealed class WebSearchException(string message, Exception? innerException = null) : Exception(message, innerException);
 
 public class TavilySearchProvider(HttpClient http, IOptions<TavilyOptions> options)
 {
     private const int MaxQueryLength = 400;
-    private const int MaxResults = 5;
-    private const int MaxContentLength = 2500;
+    private const int MaxResults = 3;
+    private const int MaxContentLength = 1000;
     private readonly TavilyOptions _options = options.Value;
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_options.ApiKey);
@@ -29,15 +29,7 @@ public class TavilySearchProvider(HttpClient http, IOptions<TavilyOptions> optio
         if (query.Length > MaxQueryLength)
             throw new WebSearchException($"Web search queries must be {MaxQueryLength} characters or fewer.");
 
-        using var response = await http.PostAsJsonAsync("search", new
-        {
-            api_key = _options.ApiKey,
-            query,
-            search_depth = "basic",
-            max_results = MaxResults,
-            include_answer = false,
-            include_raw_content = true
-        }, ct);
+        using var response = await SendSearchRequestAsync(query, ct);
 
         if (!response.IsSuccessStatusCode)
             throw new WebSearchException($"The web search provider returned HTTP {(int)response.StatusCode}.");
@@ -61,8 +53,31 @@ public class TavilySearchProvider(HttpClient http, IOptions<TavilyOptions> optio
         }
     }
 
+    private async Task<HttpResponseMessage> SendSearchRequestAsync(string query, CancellationToken ct)
+    {
+        try
+        {
+            return await http.PostAsJsonAsync("search", new
+            {
+                api_key = _options.ApiKey,
+                query,
+                search_depth = "basic",
+                max_results = MaxResults,
+                include_answer = false,
+                include_raw_content = false
+            }, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new WebSearchException("Could not reach the web search provider.", ex);
+        }
+    }
+
     private static WebSearchSource? ReadSource(JsonElement result)
     {
+        if (result.ValueKind != JsonValueKind.Object)
+            return null;
+
         var title = ReadString(result, "title");
         var url = ReadString(result, "url");
         var content = ReadString(result, "raw_content");
