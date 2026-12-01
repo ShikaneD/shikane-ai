@@ -58,6 +58,9 @@ using (var scope = app.Services.CreateScope())
         IF COL_LENGTH(N'dbo.Conversations', N'ProjectId') IS NULL
             ALTER TABLE dbo.Conversations ADD ProjectId uniqueidentifier NULL;
 
+        IF COL_LENGTH(N'dbo.Messages', N'ImageDataUrl') IS NULL
+            ALTER TABLE dbo.Messages ADD ImageDataUrl nvarchar(max) NULL;
+
         IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Conversations_Projects_ProjectId')
             ALTER TABLE dbo.Conversations ADD CONSTRAINT FK_Conversations_Projects_ProjectId
                 FOREIGN KEY (ProjectId) REFERENCES dbo.Projects(Id) ON DELETE SET NULL;
@@ -83,6 +86,7 @@ app.MapGet("/api/settings", (ILlmProvider llm, IOptions<LlmOptions> o, TavilySea
     model = llm.Model,
     temperature = o.Value.Temperature,
     historyMessages = o.Value.MaxHistoryMessages,
+    visionModel = o.Value.VisionModel,
     configured = !string.IsNullOrWhiteSpace(o.Value.ApiKey),
     webSearchConfigured = webSearch.IsConfigured
 }));
@@ -137,7 +141,8 @@ app.MapGet("/api/conversations/{id:guid}", async (Guid id, ShikaneDbContext db) 
         .Select(x => new
         {
             x.Id, x.Title, x.ProjectId,
-            Messages = x.Messages.OrderBy(m => m.CreatedAt).Select(m => new { m.Id, m.Role, m.Content, m.CreatedAt })
+            Messages = x.Messages.OrderBy(m => m.CreatedAt)
+                .Select(m => new { m.Id, m.Role, m.Content, m.ImageDataUrl, m.CreatedAt })
         }).FirstOrDefaultAsync();
     return c is null ? Results.NotFound() : Results.Ok(c);
 });
@@ -174,8 +179,8 @@ app.MapPut("/api/conversations/{id:guid}/project", async (Guid id, ConversationP
 // Streams SHIKANE AI's reply as Server-Sent Events: meta -> token* -> done (or error).
 app.MapPost("/api/chat", async (ChatRequest req, ChatService chat, HttpContext ctx, CancellationToken ct) =>
 {
-    if (string.IsNullOrWhiteSpace(req.Message))
-        return Results.BadRequest(new { error = "Message is required." });
+    if (string.IsNullOrWhiteSpace(req.Message) && string.IsNullOrWhiteSpace(req.ImageDataUrl))
+        return Results.BadRequest(new { error = "Message or image is required." });
 
     ctx.Response.ContentType = "text/event-stream";
     ctx.Response.Headers.CacheControl = "no-cache";
@@ -192,6 +197,7 @@ app.MapPost("/api/chat", async (ChatRequest req, ChatService chat, HttpContext c
     catch (LlmException ex) { await Write("error", new { message = ex.Message }); }
     catch (WebSearchException ex) { await Write("error", new { message = ex.Message }); }
     catch (KeyNotFoundException ex) { await Write("error", new { message = ex.Message }); }
+    catch (ImageInputException ex) { await Write("error", new { message = ex.Message }); }
     catch (Exception) { await Write("error", new { message = "SHIKANE AI hit an unexpected problem. Please try again." }); }
     return Results.Empty;
 });

@@ -11,6 +11,7 @@ export default function Settings() {
     ['Tagline', s.tagline],
     ['Language model provider', s.provider],
     ['Model', s.model],
+    ['Image analysis model', s.visionModel || 'Unavailable. Update and restart the API server.'],
     ['Temperature', String(s.temperature)],
     ['Messages sent as context', String(s.historyMessages)],
     ['API key', s.configured ? 'Configured' : 'Missing. Set Llm__ApiKey on the API.'],

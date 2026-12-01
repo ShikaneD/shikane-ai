@@ -17,13 +17,25 @@ public class GroqProvider(HttpClient http, IOptions<LlmOptions> options) : ILlmP
     {
         if (string.IsNullOrWhiteSpace(_o.ApiKey))
             throw new LlmException("The language model is not configured. Set Llm__ApiKey (your Groq API key).");
+        if (turns.Any(t => t.ImageDataUrl is not null) && string.IsNullOrWhiteSpace(_o.VisionModel))
+            throw new LlmException("Image analysis is not configured. Set Llm__VisionModel to a Groq vision-capable model.");
 
         var body = new
         {
-            model = _o.Model,
+            model = turns.Any(t => t.ImageDataUrl is not null) ? _o.VisionModel : _o.Model,
             stream = true,
             temperature = _o.Temperature,
-            messages = turns.Select(t => new { role = t.Role, content = t.Content })
+            messages = turns.Select(t => t.ImageDataUrl is null
+                ? (object)new { role = t.Role, content = t.Content }
+                : new
+                {
+                    role = t.Role,
+                    content = new object[]
+                    {
+                        new { type = "text", text = t.Content },
+                        new { type = "image_url", image_url = new { url = t.ImageDataUrl } }
+                    }
+                })
         };
 
         using var req = new HttpRequestMessage(HttpMethod.Post, "chat/completions") { Content = JsonContent.Create(body) };

@@ -27,6 +27,7 @@ public class Message
     public Guid ConversationId { get; set; }
     public string Role { get; set; } = "user"; // user | assistant
     public string Content { get; set; } = "";
+    public string? ImageDataUrl { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public Conversation? Conversation { get; set; }
 }

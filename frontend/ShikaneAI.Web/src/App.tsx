@@ -17,6 +17,7 @@ export default function App() {
   const [messages, setMessages] = useState<Msg[]>([])
   const [busy, setBusy] = useState(false)
   const [webSearchConfigured, setWebSearchConfigured] = useState(false)
+  const [imageAnalysisAvailable, setImageAnalysisAvailable] = useState(false)
   const [view, setView] = useState<'chat' | 'settings' | 'artifacts'>('chat')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -59,7 +60,15 @@ export default function App() {
   }, [search])
 
   useEffect(() => { void refreshProjects() }, [refreshProjects])
-  useEffect(() => { api.settings().then(s => setWebSearchConfigured(s.webSearchConfigured)).catch(() => setWebSearchConfigured(false)) }, [])
+  useEffect(() => {
+    api.settings().then(s => {
+      setWebSearchConfigured(s.webSearchConfigured)
+      setImageAnalysisAvailable(Boolean(s.visionModel))
+    }).catch(() => {
+      setWebSearchConfigured(false)
+      setImageAnalysisAvailable(false)
+    })
+  }, [])
 
   const newChat = () => { abort.current?.abort(); setActiveId(null); setMessages([]); setView('chat'); setMenu(false) }
 
@@ -84,15 +93,23 @@ export default function App() {
     }
   }
 
-  const send = async (text: string, useWebSearch: boolean) => {
+  const send = async (text: string, useWebSearch: boolean, imageDataUrl: string | null = null) => {
+    const message = text.trim() || (imageDataUrl ? 'Please describe and analyze this image.' : '')
+    if (!message) return
     const reply: Msg = { id: uid(), role: 'assistant', content: '' }
-    setMessages(m => [...m, { id: uid(), role: 'user', content: text }, reply])
+    setMessages(m => [...m, { id: uid(), role: 'user', content: message, imageDataUrl }, reply])
     setBusy(true)
     const ctl = new AbortController(); abort.current = ctl
     const patch = (fn: (m: Msg) => Msg) => setMessages(ms => ms.map(m => (m.id === reply.id ? fn(m) : m)))
 
     try {
-      await streamChat({ conversationId: activeId, projectId: activeId ? null : selectedProjectId, message: text, useWebSearch }, (type, data) => {
+      await streamChat({
+        conversationId: activeId,
+        projectId: activeId ? null : selectedProjectId,
+        message,
+        useWebSearch,
+        imageDataUrl,
+      }, (type, data) => {
         if (type === 'meta') setActiveId(data.conversationId)
         else if (type === 'token') patch(m => ({ ...m, content: m.content + data.text }))
         else if (type === 'error') patch(m => ({ ...m, content: data.message, error: true }))
@@ -183,7 +200,8 @@ export default function App() {
         <div className={`min-h-0 flex-1 ${view === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           {view === 'settings' ? <Settings /> : view === 'artifacts'
             ? <ArtifactsView artifacts={artifacts} error={artifactError} onOpenConversation={open} />
-            : <ChatView messages={messages} busy={busy} webSearchConfigured={webSearchConfigured}
+            : <ChatView activeId={activeId} messages={messages} busy={busy} webSearchConfigured={webSearchConfigured}
+                imageAnalysisAvailable={imageAnalysisAvailable}
                 onSend={send} onStop={() => abort.current?.abort()} />}
         </div>
       </main>

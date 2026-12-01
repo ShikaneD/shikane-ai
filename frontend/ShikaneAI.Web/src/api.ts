@@ -1,10 +1,10 @@
 export interface Conv { id: string; title: string; updatedAt: string; isPinned: boolean; projectId: string | null }
 export interface Project { id: string; name: string; createdAt: string; isPinned: boolean }
 export interface Artifact { id: string; conversationId: string; conversationTitle: string; content: string; createdAt: string }
-export interface Msg { id: string; role: 'user' | 'assistant'; content: string; error?: boolean }
+export interface Msg { id: string; role: 'user' | 'assistant'; content: string; imageDataUrl?: string | null; error?: boolean }
 export interface Settings {
   assistant: string; tagline: string; greeting: string
-  provider: string; model: string; temperature: number; historyMessages: number; configured: boolean
+  provider: string; model: string; visionModel?: string; temperature: number; historyMessages: number; configured: boolean
   webSearchConfigured: boolean
 }
 
@@ -35,7 +35,7 @@ export const api = {
 
 /** Reads SHIKANE AI's streamed reply (Server-Sent Events) and reports each event. */
 export async function streamChat(
-  body: { conversationId: string | null; projectId: string | null; message: string; useWebSearch: boolean },
+  body: { conversationId: string | null; projectId: string | null; message: string; useWebSearch: boolean; imageDataUrl?: string | null },
   on: (type: string, data: any) => void,
   signal: AbortSignal,
 ) {

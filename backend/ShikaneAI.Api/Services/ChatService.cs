@@ -7,7 +7,12 @@ using ShikaneAI.Api.Domain;
 
 namespace ShikaneAI.Api.Services;
 
-public record ChatRequest(Guid? ConversationId, string? Message, bool UseWebSearch = false, Guid? ProjectId = null);
+public record ChatRequest(
+    Guid? ConversationId,
+    string? Message,
+    bool UseWebSearch = false,
+    Guid? ProjectId = null,
+    string? ImageDataUrl = null);
 public record ChatEvent(string Type, object Data);
 
 /// <summary>SHIKANE AI itself: owns conversations, context and the system prompt; uses ILlmProvider for generation.</summary>
@@ -19,7 +24,10 @@ public class ChatService(
 {
     public async IAsyncEnumerable<ChatEvent> SendAsync(ChatRequest req, [EnumeratorCancellation] CancellationToken ct)
     {
-        var text = req.Message!.Trim();
+        var imageDataUrl = ImageDataUrlValidator.Validate(req.ImageDataUrl);
+        var text = req.Message?.Trim() ?? "";
+        if (text.Length == 0 && imageDataUrl is not null)
+            text = "Please describe and analyze this image.";
         var sources = req.UseWebSearch
             ? await webSearch.SearchAsync(text, ct)
             : Array.Empty<WebSearchSource>();
@@ -33,13 +41,13 @@ public class ChatService(
                 throw new KeyNotFoundException("Project not found.");
             conv = new Conversation
             {
-                Title = text.Length <= 48 ? text : text[..48].TrimEnd() + "…",
+                Title = text.Length == 0 ? "New conversation" : text.Length <= 48 ? text : text[..48].TrimEnd() + "…",
                 ProjectId = req.ProjectId
             };
             db.Conversations.Add(conv);
         }
 
-        db.Messages.Add(new Message { ConversationId = conv.Id, Role = "user", Content = text });
+        db.Messages.Add(new Message { ConversationId = conv.Id, Role = "user", Content = text, ImageDataUrl = imageDataUrl });
         conv.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
@@ -54,7 +62,7 @@ public class ChatService(
             systemPrompt += BuildResearchContext(sources);
 
         var turns = new List<ChatTurn> { new("system", systemPrompt) };
-        turns.AddRange(history.Select(m => new ChatTurn(m.Role, m.Content)));
+        turns.AddRange(history.Select(m => new ChatTurn(m.Role, m.Content, m.ImageDataUrl)));
 
         var reply = new StringBuilder();
         await foreach (var token in llm.StreamAsync(turns, ct))

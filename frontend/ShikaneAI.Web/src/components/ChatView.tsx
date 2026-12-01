@@ -12,18 +12,28 @@ const STARTERS = [
 ]
 
 interface Props {
+  activeId: string | null
   messages: Msg[]
   busy: boolean
   webSearchConfigured: boolean
-  onSend: (text: string, useWebSearch: boolean) => void
+  imageAnalysisAvailable: boolean
+  onSend: (text: string, useWebSearch: boolean, imageDataUrl?: string | null) => void
   onStop: () => void
 }
 
-export default function ChatView({ messages, busy, webSearchConfigured, onSend, onStop }: Props) {
+export default function ChatView({ activeId, messages, busy, webSearchConfigured, imageAnalysisAvailable, onSend, onStop }: Props) {
   const [text, setText] = useState('')
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
+  const [imageError, setImageError] = useState('')
   const [useWebSearch, setUseWebSearch] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setImageDataUrl(null)
+    setImageError('')
+  }, [activeId])
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [messages])
 
@@ -37,8 +47,37 @@ export default function ChatView({ messages, busy, webSearchConfigured, onSend, 
 
   const submit = () => {
     const t = text.trim()
-    if (!t || busy) return
-    setText(''); onSend(t, useWebSearch)
+    if ((!t && !imageDataUrl) || busy) return
+    if (imageDataUrl && !imageAnalysisAvailable) {
+      setImageError('Image analysis is not available on the current API. Update and restart the API server, then try again.')
+      return
+    }
+    setText('')
+    onSend(t, useWebSearch && Boolean(t), imageDataUrl)
+    setImageDataUrl(null)
+    setImageError('')
+  }
+
+  const attachImage = (file: File) => {
+    setImageError('')
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setImageDataUrl(null)
+      setImageError('Choose a JPEG, PNG, or WebP image.')
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setImageDataUrl(null)
+      setImageError('Images must be 10 MB or smaller.')
+      return
+    }
+    setImageDataUrl(null)
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setImageDataUrl(reader.result)
+      else setImageError('Could not read the selected image.')
+    }
+    reader.onerror = () => setImageError('Could not read the selected image.')
+    reader.readAsDataURL(file)
   }
 
   return (
@@ -64,7 +103,10 @@ export default function ChatView({ messages, busy, webSearchConfigured, onSend, 
           <div className="mx-auto max-w-3xl space-y-8 px-6 py-8">
             {messages.map(m => m.role === 'user' ? (
               <div key={m.id} className="flex justify-end">
-                <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-ink px-4 py-2.5 text-mist">{m.content}</p>
+                <div className="max-w-[85%] space-y-2 break-words rounded-2xl bg-ink px-4 py-2.5 text-mist">
+                  {m.imageDataUrl && <img src={m.imageDataUrl} alt="Uploaded image" className="max-h-80 rounded-lg object-contain" />}
+                  {m.content && <p className="whitespace-pre-wrap">{m.content}</p>}
+                </div>
               </div>
             ) : (
               <div key={m.id} className="flex gap-3">
@@ -87,6 +129,17 @@ export default function ChatView({ messages, busy, webSearchConfigured, onSend, 
       </div>
 
       <div className="border-t border-rule bg-mist px-6 py-4">
+        {imageDataUrl && (
+          <div className="mx-auto mb-3 flex max-w-3xl items-center gap-3 rounded-lg border border-rule bg-white p-2">
+            <img src={imageDataUrl} alt="Image ready to send" className="h-16 w-16 rounded object-cover" />
+            <span className="flex-1 text-sm text-ink-soft">Image attached</span>
+            <button type="button" onClick={() => { setImageDataUrl(null); setImageError('') }} disabled={busy}
+              className="rounded px-2 py-1 text-sm text-ink-soft hover:bg-mist disabled:opacity-40">
+              Remove
+            </button>
+          </div>
+        )}
+        {imageError && <p className="mx-auto mb-2 max-w-3xl text-sm text-bronze" role="alert">{imageError}</p>}
         <div className="mx-auto max-w-3xl">
           <label className={`mb-2 inline-flex items-center gap-2 text-sm ${webSearchConfigured ? 'cursor-pointer' : 'cursor-not-allowed text-ink-soft'}`}>
             <input
@@ -103,24 +156,50 @@ export default function ChatView({ messages, busy, webSearchConfigured, onSend, 
           )}
         </div>
         <div className="mx-auto flex max-w-3xl items-end gap-3">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            aria-label="Upload an image"
+            disabled={busy}
+            onChange={event => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) attachImage(file)
+            }}
+          />
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
+            className="h-[44px] shrink-0 rounded-xl border border-rule px-3 text-sm hover:bg-white disabled:opacity-40">
+            Add image
+          </button>
           <textarea
             ref={taRef}
             value={text} rows={1} placeholder="Message SHIKANE AI"
             onChange={e => setText(e.target.value)}
+            onPaste={event => {
+              if (busy) return
+              const imageItem = Array.from(event.clipboardData.items)
+                .find(item => item.kind === 'file' && item.type.startsWith('image/'))
+              const file = imageItem?.getAsFile()
+              if (!file) return
+              event.preventDefault()
+              attachImage(file)
+            }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
             className="max-h-40 min-h-[44px] flex-1 resize-none overflow-y-auto rounded-xl border border-rule bg-white px-4 py-2.5 outline-none focus:border-patina"
           />
           {busy ? (
             <button onClick={onStop} className="h-[44px] rounded-xl border border-ink px-5 text-sm font-medium hover:bg-mist-deep">Stop</button>
           ) : (
-            <button onClick={submit} disabled={!text.trim()}
+            <button onClick={submit} disabled={!text.trim() && !imageDataUrl}
               className="h-[44px] rounded-xl bg-patina px-5 text-sm font-medium text-white hover:bg-patina-dark disabled:opacity-40">
               Send
             </button>
           )}
         </div>
         <p className="mx-auto mt-2 max-w-3xl text-xs text-ink-soft">
-          Enter to send, Shift+Enter for a new line. SHIKANE AI can make mistakes, so check anything important.
+          Attach or paste one JPEG, PNG, or WebP image (up to 10 MB) and ask a question, or send it for analysis. Enter to send, Shift+Enter for a new line.
         </p>
       </div>
     </div>

@@ -52,7 +52,7 @@ Open http://localhost:8081. API and Swagger-free health check: http://localhost:
 ## Cloud development (GitHub Codespaces)
 No local Docker needed. In GitHub: Code → Codespaces → Create codespace on main.
 1. Before creating it, add Codespaces secrets (GitHub → Settings → Codespaces → Secrets), granting access to this repository:
-   `GROQ_API_KEY`, `SA_PASSWORD`, and optionally `GROQ_MODEL`.
+   `GROQ_API_KEY`, `SA_PASSWORD`, and optionally `GROQ_MODEL` or `GROQ_VISION_MODEL`.
 2. The container installs .NET 8, Node 20 and Docker, starts SQL Server, and stores the secrets as .NET user secrets.
 3. Run the API (`cd backend/ShikaneAI.Api && dotnet run`) and the web app (`cd frontend/ShikaneAI.Web && npm run dev`) in two terminals, then open port 5173 from the Ports tab.
 4. Keep forwarded ports **Private**. Stop the Codespace when you finish to save free hours.
@@ -72,7 +72,7 @@ Tables: `Conversations`, `Messages`.
 ## API
 | Method | Route | Purpose |
 |---|---|---|
-| POST | `/api/chat` | Send a message. Streams SSE events: `meta`, `token`, `done`, `error` |
+| POST | `/api/chat` | Send text and optionally a JPEG, PNG, or WebP image (up to 10 MB). Streams SSE events: `meta`, `token`, `done`, `error` |
 | GET | `/api/conversations` | List history |
 | GET | `/api/conversations/{id}` | Load a conversation |
 | DELETE | `/api/conversations/{id}` | Delete a conversation |
@@ -80,7 +80,7 @@ Tables: `Conversations`, `Messages`.
 | GET | `/api/health` | Health check |
 
 ## Configuration
-`appsettings.json` → `Llm` section, or environment variables such as `Llm__ApiKey`, `Llm__Model`.
+`appsettings.json` → `Llm` section, or environment variables such as `Llm__ApiKey`, `Llm__Model`, and `Llm__VisionModel`. Image analysis uses Groq's `qwen/qwen3.8-27b` by default; set `GROQ_VISION_MODEL` when running with Docker Compose to override it.
 To change provider, implement `ILlmProvider` (see `Services/GroqProvider.cs`) and register it in `Program.cs`.
 The assistant's identity and personality live in `Services/SystemPrompt.cs`.
 Optional web research uses Tavily. Set `TAVILY_API_KEY` in `.env` for Docker, or `Tavily__ApiKey` on the API server for local development. The chat composer enables **Search the web** when the key is configured; research answers include inline citation numbers and linked sources.

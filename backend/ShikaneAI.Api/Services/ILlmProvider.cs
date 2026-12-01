@@ -1,6 +1,6 @@
 namespace ShikaneAI.Api.Services;
 
-public record ChatTurn(string Role, string Content);
+public record ChatTurn(string Role, string Content, string? ImageDataUrl = null);
 
 public class LlmException(string message) : Exception(message);
 
