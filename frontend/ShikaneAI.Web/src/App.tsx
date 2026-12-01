@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, streamChat, type Artifact, type Conv, type Msg, type Project } from './api'
+import { api, streamChat, type Conv, type Msg, type Project } from './api'
 import Sidebar from './components/Sidebar'
 import ChatView from './components/ChatView'
 import Settings from './components/Settings'
 import ArtifactsView from './components/ArtifactsView'
+import VideoStudio from './components/VideoStudio'
 import { LogoMark, Wordmark } from './components/Logo'
 
 const uid = () => crypto.randomUUID()
@@ -12,17 +13,16 @@ const errorMessage = (error: unknown) => error instanceof Error ? error.message 
 export default function App() {
   const [conversations, setConversations] = useState<Conv[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [artifacts, setArtifacts] = useState<Artifact[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Msg[]>([])
+  const [artifactIds, setArtifactIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [webSearchConfigured, setWebSearchConfigured] = useState(false)
   const [imageAnalysisAvailable, setImageAnalysisAvailable] = useState(false)
-  const [view, setView] = useState<'chat' | 'settings' | 'artifacts'>('chat')
+  const [view, setView] = useState<'chat' | 'settings' | 'artifacts' | 'video'>('chat')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [navigationError, setNavigationError] = useState('')
-  const [artifactError, setArtifactError] = useState('')
   const [menu, setMenu] = useState(false)
   const abort = useRef<AbortController | null>(null)
 
@@ -70,13 +70,25 @@ export default function App() {
     })
   }, [])
 
-  const newChat = () => { abort.current?.abort(); setActiveId(null); setMessages([]); setView('chat'); setMenu(false) }
+  const newChat = () => {
+    abort.current?.abort()
+    setActiveId(null)
+    setMessages([])
+    setArtifactIds([])
+    setView('chat')
+    setMenu(false)
+  }
 
   const open = async (id: string) => {
     abort.current?.abort()
     try {
       const c = await api.conversation(id)
-      setActiveId(id); setMessages(c.messages); setSelectedProjectId(c.projectId); setView('chat'); setMenu(false)
+      setActiveId(id)
+      setMessages(c.messages.map(message => ({ ...message, persisted: true })))
+      setArtifactIds(c.artifactIds)
+      setSelectedProjectId(c.projectId)
+      setView('chat')
+      setMenu(false)
       setNavigationError('')
     } catch (error) {
       setNavigationError(errorMessage(error))
@@ -93,7 +105,12 @@ export default function App() {
     }
   }
 
-  const send = async (text: string, useWebSearch: boolean, imageDataUrl: string | null = null) => {
+  const send = async (
+    text: string,
+    useWebSearch: boolean,
+    imageDataUrl: string | null = null,
+    attachedArtifactIds: string[] = artifactIds,
+  ) => {
     const message = text.trim() || (imageDataUrl ? 'Please describe and analyze this image.' : '')
     if (!message) return
     const reply: Msg = { id: uid(), role: 'assistant', content: '' }
@@ -109,9 +126,11 @@ export default function App() {
         message,
         useWebSearch,
         imageDataUrl,
+        artifactIds: attachedArtifactIds,
       }, (type, data) => {
         if (type === 'meta') setActiveId(data.conversationId)
         else if (type === 'token') patch(m => ({ ...m, content: m.content + data.text }))
+        else if (type === 'done') patch(m => ({ ...m, persisted: true, serverId: data.messageId }))
         else if (type === 'error') patch(m => ({ ...m, content: data.message, error: true }))
       }, ctl.signal)
     } catch (e: any) {
@@ -128,16 +147,24 @@ export default function App() {
     newChat()
   }
 
-  useEffect(() => {
-    if (view !== 'artifacts') return
-    let cancelled = false
-    api.artifacts().then(result => {
-      if (!cancelled) { setArtifacts(result); setArtifactError('') }
-    }).catch(error => {
-      if (!cancelled) setArtifactError(errorMessage(error))
-    })
-    return () => { cancelled = true }
-  }, [view])
+  const saveResponseAsArtifact = async (messageId: string, content?: string) => {
+    await api.createArtifactFromMessage(messageId, content)
+  }
+
+  const toggleConversationArtifact = async (artifactId: string) => {
+    const attached = artifactIds.includes(artifactId)
+    try {
+      if (activeId) {
+        if (attached) await api.detachArtifact(activeId, artifactId)
+        else await api.attachArtifact(activeId, artifactId)
+      }
+      setArtifactIds(current => attached
+        ? current.filter(id => id !== artifactId)
+        : [...current, artifactId])
+    } catch (error) {
+      setNavigationError(errorMessage(error))
+    }
+  }
 
   const sidebar = (
     <Sidebar conversations={conversations} projects={projects} activeId={activeId}
@@ -174,6 +201,7 @@ export default function App() {
         setMenu(false)
       }}
       onArtifacts={() => { setView('artifacts'); setMenu(false) }}
+      onVideo={() => { setView('video'); setMenu(false) }}
       onSettings={() => { setView('settings'); setMenu(false) }} />
   )
 
@@ -199,10 +227,12 @@ export default function App() {
         </header>
         <div className={`min-h-0 flex-1 ${view === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           {view === 'settings' ? <Settings /> : view === 'artifacts'
-            ? <ArtifactsView artifacts={artifacts} error={artifactError} onOpenConversation={open} />
+            ? <ArtifactsView projects={projects} onOpenConversation={open} />
+            : view === 'video' ? <VideoStudio />
             : <ChatView activeId={activeId} messages={messages} busy={busy} webSearchConfigured={webSearchConfigured}
-                imageAnalysisAvailable={imageAnalysisAvailable}
-                onSend={send} onStop={() => abort.current?.abort()} />}
+                imageAnalysisAvailable={imageAnalysisAvailable} selectedArtifactIds={artifactIds}
+                onSend={send} onToggleArtifact={toggleConversationArtifact}
+                onSaveArtifact={saveResponseAsArtifact} onStop={() => abort.current?.abort()} />}
         </div>
       </main>
     </div>

@@ -19,9 +19,11 @@ services:
       Llm__ApiKey: ${GROQ_API_KEY:-}
       Llm__Model: ${GROQ_MODEL:-llama-3.3-70b-versatile}
       Llm__VisionModel: ${GROQ_VISION_MODEL:-qwen/qwen3.8-27b}
+      VideoGeneration__StoragePath: /app/videos
       Tavily__ApiKey: ${TAVILY_API_KEY:-}
       Cors__Origins__0: http://localhost:8081
     ports: ["5080:8080"]
+    volumes: [shikane-ai-videos:/app/videos]
 
   web:
     image: shikanedev/shikane-ai:web-latest
@@ -32,3 +34,4 @@ services:
 
 volumes:
   shikane-ai-data:
+  shikane-ai-videos:

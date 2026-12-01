@@ -7,7 +7,7 @@ interface Props {
   projects: Project[]
   activeId: string | null
   selectedProjectId: string | null
-  view: 'chat' | 'settings' | 'artifacts'
+  view: 'chat' | 'settings' | 'artifacts' | 'video'
   search: string
   error: string
   onNew: () => void
@@ -20,6 +20,7 @@ interface Props {
   onMoveConversation: (conversationId: string, projectId: string | null) => void
   onSelectProject: (id: string | null) => void
   onArtifacts: () => void
+  onVideo: () => void
   onSettings: () => void
 }
 
@@ -27,6 +28,7 @@ export default function Sidebar({
   conversations, projects, activeId, selectedProjectId, view, search, error,
   onNew, onOpen, onDelete, onSearch, onCreateProject, onPinConversation,
   onPinProject, onMoveConversation, onSelectProject, onArtifacts, onSettings,
+  onVideo,
 }: Props) {
   const [creatingProject, setCreatingProject] = useState(false)
   const [projectName, setProjectName] = useState('')
@@ -109,6 +111,10 @@ export default function Sidebar({
         <button onClick={onArtifacts}
           className={`w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-ink-soft ${view === 'artifacts' ? 'bg-ink-soft' : ''}`}>
           Artifacts
+        </button>
+        <button onClick={onVideo}
+          className={`mt-1 w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-ink-soft ${view === 'video' ? 'bg-ink-soft' : ''}`}>
+          AI Video Studio
         </button>
 
         <section className="mt-5" aria-label="Projects">
