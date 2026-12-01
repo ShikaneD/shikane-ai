@@ -12,12 +12,14 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Msg[]>([])
   const [busy, setBusy] = useState(false)
+  const [webSearchConfigured, setWebSearchConfigured] = useState(false)
   const [view, setView] = useState<'chat' | 'settings'>('chat')
   const [menu, setMenu] = useState(false)
   const abort = useRef<AbortController | null>(null)
 
   const refresh = useCallback(() => api.conversations().then(setConversations).catch(() => {}), [])
   useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { api.settings().then(s => setWebSearchConfigured(s.webSearchConfigured)).catch(() => setWebSearchConfigured(false)) }, [])
 
   const newChat = () => { abort.current?.abort(); setActiveId(null); setMessages([]); setView('chat'); setMenu(false) }
 
@@ -33,7 +35,7 @@ export default function App() {
     refresh()
   }
 
-  const send = async (text: string) => {
+  const send = async (text: string, useWebSearch: boolean) => {
     const reply: Msg = { id: uid(), role: 'assistant', content: '' }
     setMessages(m => [...m, { id: uid(), role: 'user', content: text }, reply])
     setBusy(true)
@@ -41,7 +43,7 @@ export default function App() {
     const patch = (fn: (m: Msg) => Msg) => setMessages(ms => ms.map(m => (m.id === reply.id ? fn(m) : m)))
 
     try {
-      await streamChat({ conversationId: activeId, message: text }, (type, data) => {
+      await streamChat({ conversationId: activeId, message: text, useWebSearch }, (type, data) => {
         if (type === 'meta') setActiveId(data.conversationId)
         else if (type === 'token') patch(m => ({ ...m, content: m.content + data.text }))
         else if (type === 'error') patch(m => ({ ...m, content: data.message, error: true }))
@@ -76,7 +78,8 @@ export default function App() {
         <div className={`min-h-0 flex-1 ${view === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           {view === 'settings'
             ? <Settings />
-            : <ChatView messages={messages} busy={busy} onSend={send} onStop={() => abort.current?.abort()} />}
+            : <ChatView messages={messages} busy={busy} webSearchConfigured={webSearchConfigured}
+                onSend={send} onStop={() => abort.current?.abort()} />}
         </div>
       </main>
     </div>

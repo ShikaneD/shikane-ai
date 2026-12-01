@@ -28,7 +28,7 @@ Docker, GitHub Actions. Inspect the database with DBeaver.
 
 ## Run with Docker
 ```bash
-cp .env.example .env        # add your GROQ_API_KEY and a strong SA_PASSWORD
+cp .env.example .env        # add your GROQ_API_KEY, TAVILY_API_KEY, and a strong SA_PASSWORD
 docker compose up --build
 ```
 Open http://localhost:8081. API and Swagger-free health check: http://localhost:5080/api/health.
@@ -83,8 +83,9 @@ Tables: `Conversations`, `Messages`.
 `appsettings.json` → `Llm` section, or environment variables such as `Llm__ApiKey`, `Llm__Model`.
 To change provider, implement `ILlmProvider` (see `Services/GroqProvider.cs`) and register it in `Program.cs`.
 The assistant's identity and personality live in `Services/SystemPrompt.cs`.
+Optional web research uses Tavily. Set `TAVILY_API_KEY` in `.env` for Docker, or `Tavily__ApiKey` on the API server for local development. The chat composer enables **Search the web** when the key is configured; research answers include inline citation numbers and linked sources.
 
 ## Status and next steps
 Working core: streaming chat, persistent history, branded UI, settings page, Docker, CI.
-Not yet built: tool calling, knowledge retrieval (RAG), authentication, EF Core migrations
+Not yet built: knowledge retrieval (RAG), tool calling, authentication, EF Core migrations
 (the database is created with `EnsureCreated` on first start), automated tests.

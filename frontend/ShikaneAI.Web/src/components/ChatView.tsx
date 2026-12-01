@@ -14,12 +14,14 @@ const STARTERS = [
 interface Props {
   messages: Msg[]
   busy: boolean
-  onSend: (text: string) => void
+  webSearchConfigured: boolean
+  onSend: (text: string, useWebSearch: boolean) => void
   onStop: () => void
 }
 
-export default function ChatView({ messages, busy, onSend, onStop }: Props) {
+export default function ChatView({ messages, busy, webSearchConfigured, onSend, onStop }: Props) {
   const [text, setText] = useState('')
+  const [useWebSearch, setUseWebSearch] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
 
@@ -36,7 +38,7 @@ export default function ChatView({ messages, busy, onSend, onStop }: Props) {
   const submit = () => {
     const t = text.trim()
     if (!t || busy) return
-    setText(''); onSend(t)
+    setText(''); onSend(t, useWebSearch)
   }
 
   return (
@@ -53,7 +55,7 @@ export default function ChatView({ messages, busy, onSend, onStop }: Props) {
             <ul className="mt-10 divide-y divide-rule border-y border-rule">
               {STARTERS.map(s => (
                 <li key={s}>
-                  <button onClick={() => onSend(s)} className="w-full py-3 text-left hover:text-patina-dark">{s}</button>
+                  <button onClick={() => onSend(s, false)} className="w-full py-3 text-left hover:text-patina-dark">{s}</button>
                 </li>
               ))}
             </ul>
@@ -85,6 +87,21 @@ export default function ChatView({ messages, busy, onSend, onStop }: Props) {
       </div>
 
       <div className="border-t border-rule bg-mist px-6 py-4">
+        <div className="mx-auto max-w-3xl">
+          <label className={`mb-2 inline-flex items-center gap-2 text-sm ${webSearchConfigured ? 'cursor-pointer' : 'cursor-not-allowed text-ink-soft'}`}>
+            <input
+              type="checkbox"
+              checked={useWebSearch}
+              disabled={!webSearchConfigured || busy}
+              onChange={e => setUseWebSearch(e.target.checked)}
+              className="accent-patina"
+            />
+            Search the web
+          </label>
+          {!webSearchConfigured && (
+            <p className="mb-2 text-xs text-ink-soft">Unavailable until Tavily is configured on the API server.</p>
+          )}
+        </div>
         <div className="mx-auto flex max-w-3xl items-end gap-3">
           <textarea
             ref={taRef}

@@ -14,6 +14,7 @@ export default function Settings() {
     ['Temperature', String(s.temperature)],
     ['Messages sent as context', String(s.historyMessages)],
     ['API key', s.configured ? 'Configured' : 'Missing. Set Llm__ApiKey on the API.'],
+    ['Web search', s.webSearchConfigured ? 'Tavily configured' : 'Not configured. Set Tavily__ApiKey on the API.'],
   ] : []
 
   return (

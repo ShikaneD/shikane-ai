@@ -3,6 +3,7 @@ export interface Msg { id: string; role: 'user' | 'assistant'; content: string; 
 export interface Settings {
   assistant: string; tagline: string; greeting: string
   provider: string; model: string; temperature: number; historyMessages: number; configured: boolean
+  webSearchConfigured: boolean
 }
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
@@ -20,7 +21,7 @@ export const api = {
 
 /** Reads SHIKANE AI's streamed reply (Server-Sent Events) and reports each event. */
 export async function streamChat(
-  body: { conversationId: string | null; message: string },
+  body: { conversationId: string | null; message: string; useWebSearch: boolean },
   on: (type: string, data: any) => void,
   signal: AbortSignal,
 ) {

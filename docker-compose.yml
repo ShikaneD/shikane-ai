@@ -18,6 +18,7 @@ services:
       ConnectionStrings__Default: Server=db,1433;Database=ShikaneAI;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True
       Llm__ApiKey: ${GROQ_API_KEY:-}
       Llm__Model: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      Tavily__ApiKey: ${TAVILY_API_KEY:-}
       Cors__Origins__0: http://localhost:8081
     ports: ["5080:8080"]
 

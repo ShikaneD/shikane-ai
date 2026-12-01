@@ -7,6 +7,7 @@ using ShikaneAI.Api.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<LlmOptions>(builder.Configuration.GetSection("Llm"));
+builder.Services.Configure<TavilyOptions>(builder.Configuration.GetSection("Tavily"));
 builder.Services.AddDbContext<ShikaneDbContext>(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddHttpClient<ILlmProvider, GroqProvider>((sp, c) =>
 {
@@ -15,6 +16,11 @@ builder.Services.AddHttpClient<ILlmProvider, GroqProvider>((sp, c) =>
     c.Timeout = TimeSpan.FromMinutes(5);
     if (!string.IsNullOrWhiteSpace(o.ApiKey))
         c.DefaultRequestHeaders.Authorization = new("Bearer", o.ApiKey);
+});
+builder.Services.AddHttpClient<TavilySearchProvider>(c =>
+{
+    c.BaseAddress = new Uri("https://api.tavily.com/");
+    c.Timeout = TimeSpan.FromSeconds(30);
 });
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
@@ -43,7 +49,7 @@ var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
 app.MapGet("/api/health", () => Results.Ok(new { name = "SHIKANE AI", status = "ok" }));
 
-app.MapGet("/api/settings", (ILlmProvider llm, IOptions<LlmOptions> o) => Results.Ok(new
+app.MapGet("/api/settings", (ILlmProvider llm, IOptions<LlmOptions> o, TavilySearchProvider webSearch) => Results.Ok(new
 {
     assistant = "SHIKANE AI",
     tagline = "Intelligence. Creativity. Possibility.",
@@ -52,7 +58,8 @@ app.MapGet("/api/settings", (ILlmProvider llm, IOptions<LlmOptions> o) => Result
     model = llm.Model,
     temperature = o.Value.Temperature,
     historyMessages = o.Value.MaxHistoryMessages,
-    configured = !string.IsNullOrWhiteSpace(o.Value.ApiKey)
+    configured = !string.IsNullOrWhiteSpace(o.Value.ApiKey),
+    webSearchConfigured = webSearch.IsConfigured
 }));
 
 app.MapGet("/api/conversations", async (ShikaneDbContext db) =>
@@ -98,6 +105,7 @@ app.MapPost("/api/chat", async (ChatRequest req, ChatService chat, HttpContext c
     try { await foreach (var e in chat.SendAsync(req, ct)) await Write(e.Type, e.Data); }
     catch (OperationCanceledException) { }
     catch (LlmException ex) { await Write("error", new { message = ex.Message }); }
+    catch (WebSearchException ex) { await Write("error", new { message = ex.Message }); }
     catch (KeyNotFoundException ex) { await Write("error", new { message = ex.Message }); }
     catch (Exception) { await Write("error", new { message = "SHIKANE AI hit an unexpected problem. Please try again." }); }
     return Results.Empty;
