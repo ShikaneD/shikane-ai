@@ -1,7 +1,31 @@
+# Secrets: never commit. Only .env.example (placeholders) is tracked.
+.env
+.env.*
+!.env.example
+*.pfx
+*.pem
+*.key
+secrets.json
+appsettings.*.local.json
+appsettings.Production.json
+
+# .NET build output
 bin/
 obj/
-node_modules/
-dist/
-.env
 *.user
 .vs/
+*.suo
+TestResults/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# Misc
+*.log
+*.bak
+.DS_Store
+Thumbs.db
+.idea/

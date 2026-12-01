@@ -35,20 +35,34 @@ Open http://localhost:8081. API and Swagger-free health check: http://localhost:
 
 ## Run locally (development)
 1. Start SQL Server only: `docker compose up db -d`
-2. Put your key in user secrets (keeps it out of git):
+2. Put your secrets in user secrets (stored outside the repo, never committed):
    ```bash
    cd backend/ShikaneAI.Api
-   dotnet user-secrets init
    dotnet user-secrets set "Llm:ApiKey" "your-groq-api-key"
-   dotnet run          # http://localhost:5080  (Swagger at /swagger)
+   dotnet user-secrets set "ConnectionStrings:Default" "Server=localhost,1433;Database=ShikaneAI;User Id=sa;Password=YOUR_SA_PASSWORD;TrustServerCertificate=True"
+   ASPNETCORE_ENVIRONMENT=Development dotnet run   # http://localhost:5080 (Swagger at /swagger)
    ```
-   If you changed `SA_PASSWORD`, update `ConnectionStrings:Default` to match.
 3. Frontend:
    ```bash
    cd frontend/ShikaneAI.Web
    npm install
    npm run dev         # http://localhost:5173, proxies /api to :5080
    ```
+
+## Cloud development (GitHub Codespaces)
+No local Docker needed. In GitHub: Code → Codespaces → Create codespace on main.
+1. Before creating it, add Codespaces secrets (GitHub → Settings → Codespaces → Secrets), granting access to this repository:
+   `GROQ_API_KEY`, `SA_PASSWORD`, and optionally `GROQ_MODEL`.
+2. The container installs .NET 8, Node 20 and Docker, starts SQL Server, and stores the secrets as .NET user secrets.
+3. Run the API (`cd backend/ShikaneAI.Api && dotnet run`) and the web app (`cd frontend/ShikaneAI.Web && npm run dev`) in two terminals, then open port 5173 from the Ports tab.
+4. Keep forwarded ports **Private**. Stop the Codespace when you finish to save free hours.
+
+## Publishing images (Docker Hub)
+Pushing to `main` runs `.github/workflows/docker-publish.yml`, which builds and pushes to `shikanedev/shikane-ai`:
+`api-latest`, `api-<commit>`, `web-latest`, `web-<commit>`.
+Add two GitHub repository secrets first (Settings → Secrets and variables → Actions):
+`DOCKERHUB_USERNAME` (`shikanedev`) and `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write; never your password).
+Docker Hub only stores images. Nothing is deployed anywhere.
 
 ## DBeaver
 New connection → SQL Server → host `localhost`, port `1433`, user `sa`, your `SA_PASSWORD`,

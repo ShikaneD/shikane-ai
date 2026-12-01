@@ -5,20 +5,24 @@ services:
     container_name: shikane-ai-db
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: ${SA_PASSWORD}
-    ports: ["1433:1433"]          # connect with DBeaver on localhost,1433
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD:?Set SA_PASSWORD in .env (local) or as a Codespaces secret}
+    ports: ["1433:1433"]
     volumes: [shikane-ai-data:/var/opt/mssql]
 
   api:
+    image: shikanedev/shikane-ai:api-latest
     build: ./backend
     container_name: shikane-ai-api
     depends_on: [db]
     environment:
       ConnectionStrings__Default: Server=db,1433;Database=ShikaneAI;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True
-      Llm__ApiKey: ${GROQ_API_KEY}
+      Llm__ApiKey: ${GROQ_API_KEY:-}
+      Llm__Model: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      Cors__Origins__0: http://localhost:8081
     ports: ["5080:8080"]
 
   web:
+    image: shikanedev/shikane-ai:web-latest
     build: ./frontend/ShikaneAI.Web
     container_name: shikane-ai-web
     depends_on: [api]
