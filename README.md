@@ -4,87 +4,349 @@
 
 > Hello, I'm SHIKANE AI. Your intelligent assistant, ready to help you think, create, solve problems and explore ideas.
 
-SHIKANE AI is an independent AI assistant with its own identity, personality and chat experience.
-It is **one agent**. The language model behind it is a swappable provider (Groq to start), and the
-assistant itself owns the conversations, context, system prompt and history.
+SHIKANE AI is an independent AI assistant with its own identity, personality and chat experience. It is currently **one AI agent**. The language model is a swappable provider (Groq to start), while the assistant itself owns the conversations, context, system prompt and history.
 
-```
-User ──► ShikaneAI.Web (React) ──► ShikaneAI.Api (ASP.NET Core) ──► ILlmProvider ──► Groq
-                                        │
-                                        └──► SQL Server (conversations, messages)
+SHIKANE AI also supports optional web search through Tavily, allowing it to retrieve external information and use sources when responding to research queries.
+
+## Architecture
+
+```text
+User
+ │
+ ▼
+ShikaneAI.Web (React + TypeScript)
+ │
+ ▼
+ShikaneAI.Api (ASP.NET Core)
+ │
+ ├── ILlmProvider ──► Groq
+ │
+ ├── TavilySearchProvider ──► Tavily Web Search
+ │
+ └── SQL Server
+      └── Conversations and Messages
 ```
 
 | Item | Value |
 |---|---|
 | Repository | `ShikaneAI` |
-| Backend solution | `ShikaneAI` (`backend/ShikaneAI.sln`, project `ShikaneAI.Api`) |
+| Backend solution | `backend/ShikaneAI.sln` |
+| Backend project | `ShikaneAI.Api` |
 | Frontend | `ShikaneAI.Web` |
 | Browser title | SHIKANE AI – Intelligent Assistant |
 | Containers | `shikane-ai-db`, `shikane-ai-api`, `shikane-ai-web` |
 
-## Stack
-C#, ASP.NET Core (.NET 8), Entity Framework Core, SQL Server, React 18, TypeScript, Vite, Tailwind CSS,
-Docker, GitHub Actions. Inspect the database with DBeaver.
+## Technology stack
+
+- **Backend:** C#, ASP.NET Core 8, Entity Framework Core
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS
+- **Database:** Microsoft SQL Server
+- **AI inference:** Groq API
+- **Web search:** Tavily API
+- **Infrastructure:** Docker, Docker Compose
+- **CI/CD:** GitHub Actions
+- **Database inspection:** DBeaver
+
+## Features
+
+- AI-powered conversational interface
+- Streaming AI responses
+- Persistent conversations and message history
+- Configurable LLM provider and model
+- Custom assistant identity and system prompt
+- Optional web search using Tavily
+- Retrieved web sources included in responses
+- Source links and citations
+- Responsive React frontend
+- SQL Server-backed conversation persistence
 
 ## Run with Docker
+
+Copy the example environment file:
+
 ```bash
-cp .env.example .env        # add your GROQ_API_KEY and a strong SA_PASSWORD
+cp .env.example .env
+```
+
+Configure the required environment variables in `.env`, including your Groq API key and a strong SQL Server password.
+
+Start the application:
+
+```bash
 docker compose up --build
 ```
-Open http://localhost:8081. API and Swagger-free health check: http://localhost:5080/api/health.
+
+Open the frontend:
+
+http://localhost:8081
+
+API health check:
+
+http://localhost:5080/api/health
+
+For web search through Docker, ensure the API container is configured to receive `Tavily__ApiKey` as an environment variable.
 
 ## Run locally (development)
-1. Start SQL Server only: `docker compose up db -d`
-2. Put your secrets in user secrets (stored outside the repo, never committed):
-   ```bash
-   cd backend/ShikaneAI.Api
-   dotnet user-secrets set "Llm:ApiKey" "your-groq-api-key"
-   dotnet user-secrets set "ConnectionStrings:Default" "Server=localhost,1433;Database=ShikaneAI;User Id=sa;Password=YOUR_SA_PASSWORD;TrustServerCertificate=True"
-   ASPNETCORE_ENVIRONMENT=Development dotnet run   # http://localhost:5080 (Swagger at /swagger)
-   ```
-3. Frontend:
-   ```bash
-   cd frontend/ShikaneAI.Web
-   npm install
-   npm run dev         # http://localhost:5173, proxies /api to :5080
-   ```
+
+### 1. Start SQL Server
+
+```bash
+docker compose up db -d
+```
+
+### 2. Configure backend secrets
+
+Navigate to the API project:
+
+```bash
+cd backend/ShikaneAI.Api
+```
+
+Configure your Groq API key:
+
+```bash
+dotnet user-secrets set "Llm:ApiKey" "YOUR_GROQ_API_KEY"
+```
+
+Configure your SQL Server connection string:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:Default" "Server=localhost,1433;Database=ShikaneAI;User Id=sa;Password=YOUR_SA_PASSWORD;TrustServerCertificate=True"
+```
+
+For web search, configure your Tavily API key:
+
+```bash
+dotnet user-secrets set "Tavily:ApiKey" "YOUR_TAVILY_API_KEY"
+```
+
+Run the backend:
+
+```bash
+dotnet run --urls http://0.0.0.0:5080
+```
+
+API: http://localhost:5080
+
+Swagger: http://localhost:5080/swagger
+
+### 3. Start the frontend
+
+Open a second terminal:
+
+```bash
+cd frontend/ShikaneAI.Web
+npm install
+npm run dev
+```
+
+Frontend: http://localhost:5173
+
+The frontend proxies API requests to port `5080`.
 
 ## Cloud development (GitHub Codespaces)
-No local Docker needed. In GitHub: Code → Codespaces → Create codespace on main.
-1. Before creating it, add Codespaces secrets (GitHub → Settings → Codespaces → Secrets), granting access to this repository:
-   `GROQ_API_KEY`, `SA_PASSWORD`, and optionally `GROQ_MODEL`.
-2. The container installs .NET 8, Node 20 and Docker, starts SQL Server, and stores the secrets as .NET user secrets.
-3. Run the API (`cd backend/ShikaneAI.Api && dotnet run`) and the web app (`cd frontend/ShikaneAI.Web && npm run dev`) in two terminals, then open port 5173 from the Ports tab.
-4. Keep forwarded ports **Private**. Stop the Codespace when you finish to save free hours.
+
+GitHub Codespaces provides a cloud development environment with .NET, Node.js and Docker.
+
+### 1. Configure Codespaces secrets
+
+Before creating the Codespace, configure these repository secrets under:
+
+GitHub → Settings → Secrets and variables → Codespaces
+
+| Secret | Purpose |
+|---|---|
+| `GROQ_API_KEY` | Groq model access |
+| `SA_PASSWORD` | SQL Server authentication |
+| `TAVILY_API_KEY` | Tavily web search |
+| `GROQ_MODEL` | Optional Groq model override |
+
+Grant the secrets access to this repository.
+
+### 2. Create the Codespace
+
+Go to the repository:
+
+Code → Codespaces → Create codespace.
+
+The development container installs the required tools, starts SQL Server and configures the available secrets as .NET user secrets.
+
+### 3. Start the backend
+
+In the first terminal:
+
+```bash
+cd /workspaces/shikane-ai
+dotnet run --project backend/ShikaneAI.Api --urls http://0.0.0.0:5080
+```
+
+### 4. Start the frontend
+
+Open a second terminal:
+
+```bash
+cd /workspaces/shikane-ai/frontend/ShikaneAI.Web
+npm install
+npm run dev -- --host 0.0.0.0
+```
+
+### 5. Open the application
+
+Open the **Ports** tab in VS Code.
+
+Find port `5173` and select **Open in Browser**.
+
+The backend runs on port `5080`.
+
+Keep forwarded ports private unless you intentionally need to share the application.
+
+Stop the Codespace when finished to conserve usage hours.
+
+## Web search
+
+SHIKANE AI integrates with Tavily for external web search.
+
+When web search is enabled in the chat interface:
+
+1. The backend sends the user's query to Tavily.
+2. Tavily returns relevant search results.
+3. The application adds the retrieved source information to the LLM context.
+4. The model generates a response using the retrieved information.
+5. The application appends source links to the response.
+
+The Tavily API key is configured using:
+
+```text
+Tavily:ApiKey
+```
+
+For Codespaces, the repository secret is:
+
+```text
+TAVILY_API_KEY
+```
+
+Web search is optional. Normal AI conversations can still work without it.
 
 ## Publishing images (Docker Hub)
-Pushing to `main` runs `.github/workflows/docker-publish.yml`, which builds and pushes to `shikanedev/shikane-ai`:
-`api-latest`, `api-<commit>`, `web-latest`, `web-<commit>`.
-Add two GitHub repository secrets first (Settings → Secrets and variables → Actions):
-`DOCKERHUB_USERNAME` (`shikanedev`) and `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write; never your password).
-Docker Hub only stores images. Nothing is deployed anywhere.
+
+Pushing to `main` runs:
+
+`.github/workflows/docker-publish.yml`
+
+Images are published to:
+
+`shikanedev/shikane-ai`
+
+Published tags include:
+
+- `api-latest`
+- `api-<commit>`
+- `web-latest`
+- `web-<commit>`
+
+Configure these GitHub Actions repository secrets:
+
+| Secret | Purpose |
+|---|---|
+| `DOCKERHUB_USERNAME` | Docker Hub username (`shikanedev`) |
+| `DOCKERHUB_TOKEN` | Docker Hub access token with Read & Write permissions |
+
+Docker Hub stores container images. Publishing images does not automatically deploy the application.
 
 ## DBeaver
-New connection → SQL Server → host `localhost`, port `1433`, user `sa`, your `SA_PASSWORD`,
-database `ShikaneAI`. On the driver properties tab set `trustServerCertificate=true`.
-Tables: `Conversations`, `Messages`.
 
-## API
+Create a new SQL Server connection:
+
+| Setting | Value |
+|---|---|
+| Host | `localhost` |
+| Port | `1433` |
+| Username | `sa` |
+| Password | Your configured `SA_PASSWORD` |
+| Database | `ShikaneAI` |
+
+Set the driver property:
+
+```text
+trustServerCertificate=true
+```
+
+Main tables:
+
+- `Conversations`
+- `Messages`
+
+## API endpoints
+
 | Method | Route | Purpose |
 |---|---|---|
-| POST | `/api/chat` | Send a message. Streams SSE events: `meta`, `token`, `done`, `error` |
-| GET | `/api/conversations` | List history |
+| POST | `/api/chat` | Send a message and receive streamed SSE events |
+| GET | `/api/conversations` | List conversation history |
 | GET | `/api/conversations/{id}` | Load a conversation |
 | DELETE | `/api/conversations/{id}` | Delete a conversation |
-| GET | `/api/settings` | Provider, model and assistant info (never the key) |
+| GET | `/api/settings` | Get assistant and provider configuration |
 | GET | `/api/health` | Health check |
 
-## Configuration
-`appsettings.json` → `Llm` section, or environment variables such as `Llm__ApiKey`, `Llm__Model`.
-To change provider, implement `ILlmProvider` (see `Services/GroqProvider.cs`) and register it in `Program.cs`.
-The assistant's identity and personality live in `Services/SystemPrompt.cs`.
+Chat streaming events:
 
-## Status and next steps
-Working core: streaming chat, persistent history, branded UI, settings page, Docker, CI.
-Not yet built: tool calling, knowledge retrieval (RAG), authentication, EF Core migrations
-(the database is created with `EnsureCreated` on first start), automated tests.
+- `meta`
+- `token`
+- `done`
+- `error`
+
+## Configuration
+
+LLM configuration is managed through the `Llm` section in `appsettings.json` or environment variables.
+
+Examples:
+
+```text
+Llm__ApiKey
+Llm__Model
+Llm__Provider
+```
+
+Web search configuration:
+
+```text
+Tavily__ApiKey
+```
+
+To change the language model provider, implement `ILlmProvider` and register the implementation in `Program.cs`.
+
+The assistant's identity, personality and behavioural instructions are maintained in:
+
+`Services/SystemPrompt.cs`
+
+## Project status
+
+### Working
+
+- Streaming AI conversations
+- Persistent conversation history
+- React-based chat interface
+- Custom assistant identity and personality
+- Groq model integration
+- Configurable model settings
+- Tavily-powered web search
+- Retrieved source links and citations
+- SQL Server persistence
+- Docker-based infrastructure
+- GitHub Actions container publishing
+- GitHub Codespaces development environment
+
+### Planned
+
+- AI tool calling
+- Knowledge retrieval and RAG
+- Multi-agent orchestration
+- Authentication and user accounts
+- Automated backend and frontend tests
+- EF Core migrations
+- Additional model providers
+- Expanded agent capabilities
+
+---
+
+**SHIKANE AI — Intelligence. Creativity. Possibility.**
