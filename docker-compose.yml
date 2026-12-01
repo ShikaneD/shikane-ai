@@ -1,0 +1,28 @@
+name: shikane-ai
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: shikane-ai-db
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD}
+    ports: ["1433:1433"]          # connect with DBeaver on localhost,1433
+    volumes: [shikane-ai-data:/var/opt/mssql]
+
+  api:
+    build: ./backend
+    container_name: shikane-ai-api
+    depends_on: [db]
+    environment:
+      ConnectionStrings__Default: Server=db,1433;Database=ShikaneAI;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True
+      Llm__ApiKey: ${GROQ_API_KEY}
+    ports: ["5080:8080"]
+
+  web:
+    build: ./frontend/ShikaneAI.Web
+    container_name: shikane-ai-web
+    depends_on: [api]
+    ports: ["8081:80"]
+
+volumes:
+  shikane-ai-data:
