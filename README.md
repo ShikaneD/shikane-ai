@@ -4,9 +4,13 @@
 
 > Hello, I'm SHIKANE AI. Your intelligent assistant, ready to help you think, create, solve problems and explore ideas.
 
-SHIKANE AI is an independent AI assistant with its own identity, personality and chat experience. It is currently **one AI agent**. The language model is a swappable provider (Groq to start), while the assistant itself owns the conversations, context, system prompt and history.
+SHIKANE AI is an independent AI-powered assistant and productivity workspace with its own identity, personality and conversational experience.
 
-SHIKANE AI also supports optional web search through Tavily, allowing it to retrieve external information and use sources when responding to research queries.
+Built with **C#, ASP.NET Core, React, TypeScript and SQL Server**, SHIKANE AI combines AI-powered conversations, web research, conversation management and project organisation in one application.
+
+The platform currently operates as **one AI agent**. Its language model is provider-based and configurable, with Groq serving as the initial inference provider. The assistant manages its own identity, system prompt, conversations, context and history.
+
+Beyond conversational AI, SHIKANE AI is evolving into a workspace for organising AI-generated content and exploring creative AI capabilities.
 
 ## Architecture
 
@@ -17,14 +21,16 @@ User
 ShikaneAI.Web (React + TypeScript)
  │
  ▼
-ShikaneAI.Api (ASP.NET Core)
+ShikaneAI.Api (ASP.NET Core 8)
  │
- ├── ILlmProvider ──► Groq
+ ├── ILlmProvider ──────────► Groq
  │
  ├── TavilySearchProvider ──► Tavily Web Search
  │
  └── SQL Server
-      └── Conversations and Messages
+      ├── Conversations
+      ├── Messages
+      └── Projects
 ```
 
 | Item | Value |
@@ -49,16 +55,83 @@ ShikaneAI.Api (ASP.NET Core)
 
 ## Features
 
-- AI-powered conversational interface
-- Streaming AI responses
-- Persistent conversations and message history
-- Configurable LLM provider and model
-- Custom assistant identity and system prompt
-- Optional web search using Tavily
-- Retrieved web sources included in responses
-- Source links and citations
-- Responsive React frontend
-- SQL Server-backed conversation persistence
+### AI conversations
+
+- AI-powered conversational interface.
+- Streaming AI responses.
+- Custom assistant identity, personality and system prompt.
+- Configurable LLM provider and model.
+- Persistent conversations and message history.
+- New conversation creation.
+- Conversation history browsing.
+
+### Conversation management
+
+- Search conversation history by conversation title and message content.
+- Pin important conversations for quick access.
+- Assign conversations to projects.
+- Organise conversations around projects.
+- Persistent conversation storage using SQL Server.
+
+### Project management
+
+- Create projects directly within SHIKANE AI.
+- Persist projects in the application.
+- Pin projects for easier access.
+- Assign existing conversations to projects.
+- Organise related conversations into project workspaces.
+
+### Artifacts
+
+SHIKANE AI includes an Artifacts view that provides a dedicated place to access AI-generated responses from conversations.
+
+The planned expanded Artifacts workspace aims to support:
+
+- Creating artifacts from AI-generated responses.
+- Creating and editing independent content.
+- Saving and managing artifacts.
+- Categorising and organising content.
+- Linking artifacts to conversations and projects.
+- Reusing AI-generated content across workflows.
+- Version history and export capabilities.
+
+*The expanded artifact-management functionality is currently under development.*
+
+### Web research
+
+- Optional web search through Tavily.
+- Retrieval of relevant external search results.
+- Retrieved information added to the LLM context.
+- Source links and citations included in responses.
+
+### Image analysis
+
+- Image-analysis interface for working with visual content.
+
+*The available image-analysis capabilities depend on the configured implementation and model support.*
+
+### Creative AI workspace
+
+SHIKANE AI includes an evolving Video Studio interface intended to support future AI-assisted video creation.
+
+Planned capabilities include:
+
+- Prompt-based video generation.
+- Scene and storyboard creation.
+- Video styles and visual direction.
+- Narration and voiceover integration.
+- Video editing and export workflows.
+
+*Video Studio is a work in progress. A complete video-generation pipeline is not yet available.*
+
+### Application infrastructure
+
+- Responsive React frontend.
+- ASP.NET Core API.
+- SQL Server-backed persistence.
+- Docker-based development and deployment infrastructure.
+- GitHub Actions CI/CD workflows.
+- GitHub Codespaces development environment.
 
 ## Run with Docker
 
@@ -276,6 +349,7 @@ Main tables:
 
 - `Conversations`
 - `Messages`
+- `Projects`
 
 ## API endpoints
 
@@ -294,6 +368,8 @@ Chat streaming events:
 - `token`
 - `done`
 - `error`
+
+*Note: The table lists the previously documented endpoints. Project and other newer endpoints should be added after verifying their actual controller routes.*
 
 ## Configuration
 
@@ -323,37 +399,78 @@ The assistant's identity, personality and behavioural instructions are maintaine
 
 ### Working
 
-- Streaming AI conversations
-- Persistent conversation history
-- React-based chat interface
-- Custom assistant identity and personality
-- Groq model integration
-- Configurable model settings
-- Tavily-powered web search
-- Retrieved source links and citations
-- SQL Server persistence
-- Docker-based infrastructure
-- GitHub Actions container publishing
-- GitHub Codespaces development environment
+- Streaming AI conversations.
+- Persistent conversation history.
+- React-based chat interface.
+- Custom assistant identity and personality.
+- Groq model integration.
+- Configurable model settings.
+- Tavily-powered web search.
+- Retrieved source links and citations.
+- SQL Server persistence.
+- Conversation history search.
+- New conversation creation.
+- Project creation and persistence.
+- Conversation-to-project assignment.
+- Pinned conversations and projects.
+- Artifacts view for accessing AI-generated responses.
+- Docker-based infrastructure.
+- GitHub Actions container publishing.
+- GitHub Codespaces development environment.
+
+### In progress
+
+- Expanded Artifacts workspace.
+- Artifact editing, saving and management.
+- Artifact categorisation and organisation.
+- Artifact version history.
+- Video Studio and video-generation integration.
 
 ### Planned
 
-- AI tool calling
-- Knowledge retrieval and RAG
-- Multi-agent orchestration
-- Authentication and user accounts
-- Automated backend and frontend tests
-- EF Core migrations
-- Additional model providers
-- Expanded agent capabilities
+- AI tool calling.
+- Knowledge retrieval and RAG.
+- Multi-agent orchestration.
+- Authentication and user accounts.
+- Automated backend and frontend tests.
+- EF Core migrations.
+- Additional model providers.
+- Expanded agent capabilities.
 
 ---
 
-### Screenshots
-- shikane-ai-home
+## Screenshots
+
+The following screenshots showcase the current application interface and its evolving capabilities.
+
+### Core experience
+
+**SHIKANE AI – Home**
+
 <img width="1280" height="635" alt="shikane-ai-home" src="https://github.com/user-attachments/assets/0c35aeae-fb8f-4f84-b53f-4c663228eed5" />
 
---
+**Image analysis**
 
+<img width="1280" height="603" alt="shikane-ai-image-analysis" src="https://github.com/user-attachments/assets/384846a1-a1a8-4872-8e40-2c20a66f0b9b" />
+
+### Productivity workspace
+
+**Projects and Artifacts – Work in progress**
+
+<img width="1280" height="606" alt="shikane-ai-projects-artifacts" src="https://github.com/user-attachments/assets/d8655c09-5799-431a-abca-1376826bf3a3" />
+
+### AI-powered research
+
+**Web search**
+
+<img width="1280" height="598" alt="shikane-ai-web-search" src="https://github.com/user-attachments/assets/fecefb1a-25ae-4f57-8083-9c406d83e9f6" />
+
+### Creative workspace
+
+**Video Studio – Work in progress**
+
+<img width="1280" height="597" alt="shikane-ai-video-studio" src="https://github.com/user-attachments/assets/8727ec0f-14cf-462b-b771-e836786f0bda" />
+
+---
 
 **SHIKANE AI — Intelligence. Creativity. Possibility.**
