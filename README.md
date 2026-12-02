@@ -349,4 +349,11 @@ The assistant's identity, personality and behavioural instructions are maintaine
 
 ---
 
+### Screenshots
+- shikane-ai-home
+<img width="1280" height="635" alt="shikane-ai-home" src="https://github.com/user-attachments/assets/0c35aeae-fb8f-4f84-b53f-4c663228eed5" />
+
+--
+
+
 **SHIKANE AI — Intelligence. Creativity. Possibility.**
