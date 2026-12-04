@@ -1,0 +1,68 @@
+@baseUrl = http://localhost:5080
+@email = replace-with-test-email@example.test
+@password = replace-with-a-strong-test-password
+@jobId = replace-with-job-id
+@videoId = replace-with-video-id
+
+### Register a local account
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Sign in and retain the HTTP-only cookie
+POST {{baseUrl}}/api/auth/login?useCookies=true
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Current account
+GET {{baseUrl}}/api/auth/me
+
+### Current user's quota
+GET {{baseUrl}}/api/video/quota
+
+### Queue a local animated video
+POST {{baseUrl}}/api/video/generate
+Content-Type: application/json
+
+{
+  "prompt": "A paper boat travels through a moonlit city canal as lanterns drift by.",
+  "durationSeconds": 30,
+  "style": "Cinematic",
+  "resolution": "480p",
+  "aspectRatio": "16:9",
+  "narrationEnabled": true,
+  "subtitlesEnabled": true,
+  "seed": 42
+}
+
+### Progress for one owned job
+GET {{baseUrl}}/api/video/jobs/{{jobId}}
+
+### User's job and video history
+GET {{baseUrl}}/api/video/history
+
+### Owned video metadata
+GET {{baseUrl}}/api/video/{{videoId}}
+
+### Stream for playback
+GET {{baseUrl}}/api/video/{{videoId}}/file
+
+### Download an owned MP4
+GET {{baseUrl}}/api/video/{{videoId}}/download
+
+### Delete an owned video
+DELETE {{baseUrl}}/api/video/{{videoId}}
+
+### Cancel an active job or remove a failed job
+DELETE {{baseUrl}}/api/video/jobs/{{jobId}}
+
+### Sign out
+POST {{baseUrl}}/api/auth/logout

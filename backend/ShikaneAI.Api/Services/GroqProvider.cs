@@ -20,9 +20,10 @@ public class GroqProvider(HttpClient http, IOptions<LlmOptions> options) : ILlmP
         if (turns.Any(t => t.ImageDataUrl is not null) && string.IsNullOrWhiteSpace(_o.VisionModel))
             throw new LlmException("Image analysis is not configured. Set Llm__VisionModel to a Groq vision-capable model.");
 
+        var requestedModel = turns.Any(t => t.ImageDataUrl is not null) ? _o.VisionModel : _o.Model;
         var body = new
         {
-            model = turns.Any(t => t.ImageDataUrl is not null) ? _o.VisionModel : _o.Model,
+            model = requestedModel,
             stream = true,
             temperature = _o.Temperature,
             messages = turns.Select(t => t.ImageDataUrl is null
@@ -44,7 +45,7 @@ public class GroqProvider(HttpClient http, IOptions<LlmOptions> options) : ILlmP
         if (!res.IsSuccessStatusCode)
         {
             var detail = await res.Content.ReadAsStringAsync(ct);
-            throw new LlmException($"The model provider returned {(int)res.StatusCode}. {Truncate(detail, 300)}");
+            throw new LlmException(DescribeProviderError(res.StatusCode, detail, requestedModel, _o.ApiKey));
         }
 
         await using var stream = await res.Content.ReadAsStreamAsync(ct);
@@ -66,5 +67,63 @@ public class GroqProvider(HttpClient http, IOptions<LlmOptions> options) : ILlmP
         }
     }
 
-    private static string Truncate(string s, int n) => s.Length <= n ? s : s[..n];
+    private static string DescribeProviderError(
+        System.Net.HttpStatusCode statusCode,
+        string responseBody,
+        string model,
+        string apiKey)
+    {
+        string? code = null;
+        string? message = null;
+        try
+        {
+            using var document = JsonDocument.Parse(responseBody);
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("error", out var error) &&
+                error.ValueKind == JsonValueKind.Object)
+            {
+                if (error.TryGetProperty("code", out var errorCode))
+                    code = errorCode.ToString();
+                if (error.TryGetProperty("message", out var errorMessage) &&
+                    errorMessage.ValueKind == JsonValueKind.String)
+                    message = errorMessage.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+            // Return a status-specific diagnostic if the provider did not send JSON.
+        }
+
+        if (string.Equals(code, "model_not_found", StringComparison.OrdinalIgnoreCase) ||
+            statusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return $"Groq cannot access the configured model '{model}' for this API key. " +
+                   "Set Llm:Model (or GROQ_MODEL) to a currently supported model available to this account.";
+        }
+
+        var diagnostic = statusCode switch
+        {
+            System.Net.HttpStatusCode.Unauthorized =>
+                "Groq rejected the configured API key. Verify Llm:ApiKey without exposing it in client settings.",
+            System.Net.HttpStatusCode.Forbidden =>
+                $"Groq denied access to model '{model}' for this API key.",
+            (System.Net.HttpStatusCode)429 =>
+                "Groq rate limit or usage quota was reached. Retry after the provider's reset window.",
+            _ => $"Groq returned HTTP {(int)statusCode} for model '{model}'."
+        };
+
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            var safeMessage = message;
+            if (!string.IsNullOrEmpty(apiKey))
+                safeMessage = safeMessage.Replace(apiKey, "[redacted]", StringComparison.Ordinal);
+            safeMessage = System.Text.RegularExpressions.Regex.Replace(
+                safeMessage,
+                @"(?i)bearer\s+[a-z0-9._~-]+",
+                "Bearer [redacted]");
+            diagnostic += $" Provider detail: {safeMessage}";
+        }
+
+        return diagnostic;
+    }
 }

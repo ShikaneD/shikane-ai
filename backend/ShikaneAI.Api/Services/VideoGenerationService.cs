@@ -1,299 +1,312 @@
-using System.Net.Http.Json;
-using System.Text.Json;
-using System.Threading.Channels;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ShikaneAI.Api.Data;
 using ShikaneAI.Api.Domain;
+using ShikaneAI.Api.Endpoints;
 
 namespace ShikaneAI.Api.Services;
 
-public sealed class VideoGenerationOptions
+public interface IVideoGenerationService
 {
-    public string SpaceUrl { get; set; } = "https://openking-wan2-video-generation.hf.space/";
-    public string StoragePath { get; set; } = "App_Data/Videos";
+    Task<VideoCreateOutcome> CreateAsync(string userId, GenerateVideoRequest request, CancellationToken cancellationToken);
+    Task<VideoQuotaResponse> GetQuotaAsync(string userId, CancellationToken cancellationToken);
+    Task<VideoHistoryResponse> GetHistoryAsync(string userId, CancellationToken cancellationToken);
+    Task<VideoJobResponse?> GetJobAsync(string userId, Guid jobId, CancellationToken cancellationToken);
+    Task<VideoMetadataResponse?> GetVideoAsync(string userId, Guid videoId, CancellationToken cancellationToken);
+    Task<string?> GetDownloadPathAsync(string userId, Guid videoId, CancellationToken cancellationToken);
+    Task<bool> DeleteVideoAsync(string userId, Guid videoId, CancellationToken cancellationToken);
+    Task<CancelVideoJobOutcome> CancelOrRemoveJobAsync(string userId, Guid jobId, CancellationToken cancellationToken);
 }
 
-public sealed class VideoGenerationQueue
-{
-    private readonly Channel<Guid> _channel = Channel.CreateBounded<Guid>(
-        new BoundedChannelOptions(20)
-        {
-            FullMode = BoundedChannelFullMode.Wait,
-            SingleReader = true,
-            SingleWriter = false
-        });
-
-    public bool TryEnqueue(Guid id) => _channel.Writer.TryWrite(id);
-    public IAsyncEnumerable<Guid> ReadAllAsync(CancellationToken cancellationToken) =>
-        _channel.Reader.ReadAllAsync(cancellationToken);
-}
-
-public sealed class VideoGenerationWorker(
+public sealed class VideoGenerationService(
+    ShikaneDbContext db,
+    VideoQuotaService quota,
     VideoGenerationQueue queue,
-    IServiceScopeFactory scopeFactory,
-    IHttpClientFactory httpClientFactory,
-    IOptions<VideoGenerationOptions> options,
-    IWebHostEnvironment environment,
-    ILogger<VideoGenerationWorker> logger) : BackgroundService
+    VideoCancellationRegistry cancellationRegistry,
+    VideoStorageService storage,
+    VideoGenerationProviderCatalog providerCatalog,
+    IOptions<VideoGenerationOptions> options) : IVideoGenerationService
 {
-    private const long MaxVideoBytes = 250 * 1024 * 1024;
-    private static readonly TimeSpan JobTimeout = TimeSpan.FromMinutes(8);
-    private readonly string _storagePath = Path.GetFullPath(options.Value.StoragePath, environment.ContentRootPath);
+    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, (int Width, int Height)>> Formats =
+        new Dictionary<string, IReadOnlyDictionary<string, (int Width, int Height)>>(StringComparer.Ordinal)
+        {
+            ["16:9"] = new Dictionary<string, (int, int)>(StringComparer.Ordinal) { ["720p"] = (1280, 720), ["480p"] = (854, 480) },
+            ["9:16"] = new Dictionary<string, (int, int)>(StringComparer.Ordinal) { ["720p"] = (720, 1280), ["480p"] = (480, 854) },
+            ["1:1"] = new Dictionary<string, (int, int)>(StringComparer.Ordinal) { ["720p"] = (720, 720), ["480p"] = (512, 512) },
+            ["4:3"] = new Dictionary<string, (int, int)>(StringComparer.Ordinal) { ["720p"] = (960, 720), ["480p"] = (640, 480) }
+        };
+    private static readonly string[] Styles = ["2D", "3D", "Cartoon", "Anime", "Cinematic", "Realistic"];
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public async Task<VideoCreateOutcome> CreateAsync(
+        string userId,
+        GenerateVideoRequest request,
+        CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(_storagePath);
-        await RestoreQueuedJobsAsync(stoppingToken);
+        var prompt = request.Prompt?.Trim();
+        if (request.GenerationMode == "ai-video")
+        {
+            if (providerCatalog.AvailableProvider is null)
+                throw new VideoProviderUnavailableException(
+                    "Genuine AI video generation is unavailable: no local or hosted video-generation provider is configured.");
+            throw new VideoProviderUnavailableException(
+                "A video provider is registered, but its persistent job integration is not enabled.");
+        }
+        if (request.GenerationMode != "programmatic")
+            throw new VideoRequestException("Choose a supported video-generation mode.");
+        if (string.IsNullOrWhiteSpace(prompt))
+            throw new VideoRequestException("Describe the video you want to generate.");
+        if (prompt.Length > 2000)
+            throw new VideoRequestException("Video prompts must be 2,000 characters or fewer.");
+        if (request.DurationSeconds is < 1 or > 290)
+            throw new VideoRequestException("Video duration must be between 1 and 290 seconds.");
+        if (!Styles.Contains(request.Style, StringComparer.Ordinal))
+            throw new VideoRequestException("Choose a supported animation style.");
+        if (!Formats.TryGetValue(request.AspectRatio, out var resolutions) ||
+            !resolutions.TryGetValue(request.Resolution, out var dimensions))
+            throw new VideoRequestException("Choose a supported aspect ratio and resolution.");
+        if (request.Seed < -1)
+            throw new VideoRequestException("Seed must be -1 for random or a non-negative integer.");
 
-        await foreach (var jobId in queue.ReadAllAsync(stoppingToken))
-            await ProcessJobAsync(jobId, stoppingToken);
+        string? imageDataUrl;
+        try { imageDataUrl = ImageDataUrlValidator.Validate(request.ImageDataUrl); }
+        catch (ImageInputException ex) { throw new VideoRequestException(ex.Message); }
+
+        var fingerprintInput = string.Join('\n',
+            prompt, request.Style, request.AspectRatio, request.Resolution,
+            request.DurationSeconds, request.NarrationEnabled, request.SubtitlesEnabled, request.Seed,
+            imageDataUrl is null ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(imageDataUrl))));
+        var job = new VideoJob
+        {
+            OwnerUserId = userId,
+            Prompt = prompt,
+            Style = request.Style,
+            AspectRatio = request.AspectRatio,
+            Resolution = request.Resolution,
+            DurationSeconds = request.DurationSeconds,
+            Width = dimensions.Width,
+            Height = dimensions.Height,
+            Seed = request.Seed < 0 ? RandomNumberGenerator.GetInt32(int.MaxValue) : request.Seed,
+            NarrationEnabled = request.NarrationEnabled,
+            SubtitlesEnabled = request.SubtitlesEnabled,
+            InputImageDataUrl = imageDataUrl,
+            RequestFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprintInput))),
+            Status = "Queued",
+            Progress = 0,
+            CurrentStage = "Queued"
+        };
+
+        var reservation = await quota.ReserveAsync(
+            job,
+            options.Value.QueueCapacity,
+            cancellationToken);
+        var dailyQuota = await quota.GetUsageAsync(userId, cancellationToken);
+        if (reservation.Status == VideoReservationStatus.QuotaExceeded)
+            return new VideoCreateOutcome(null, dailyQuota, "Your daily limit of 10 videos has been reached.", true, false);
+        if (reservation.Status == VideoReservationStatus.QueueFull)
+            return new VideoCreateOutcome(null, dailyQuota, "The video rendering queue is full. Try again later.", false, true);
+
+        queue.Signal();
+        var reservedJob = reservation.Job
+            ?? throw new InvalidOperationException("The video reservation returned no job.");
+        return new VideoCreateOutcome(ToJobResponse(reservedJob, dailyQuota), dailyQuota, null, false, false);
     }
 
-    private async Task RestoreQueuedJobsAsync(CancellationToken cancellationToken)
+    public Task<VideoQuotaResponse> GetQuotaAsync(string userId, CancellationToken cancellationToken) =>
+        quota.GetUsageAsync(userId, cancellationToken);
+
+    public async Task<VideoHistoryResponse> GetHistoryAsync(string userId, CancellationToken cancellationToken)
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ShikaneDbContext>();
-        var unfinished = await db.VideoJobs
-            .Where(job => job.Status == "Queued" || job.Status == "Processing")
+        var dailyQuota = await quota.GetUsageAsync(userId, cancellationToken);
+        var jobs = await db.VideoJobs.AsNoTracking()
+            .Where(job => job.OwnerUserId == userId)
+            .OrderByDescending(job => job.CreatedAt)
+            .Take(100)
+            .Select(job => new
+            {
+                Job = job,
+                VideoId = db.GeneratedVideos.Where(video => video.JobId == job.Id)
+                    .Select(video => (Guid?)video.Id).FirstOrDefault()
+            })
             .ToListAsync(cancellationToken);
+        return new VideoHistoryResponse(
+            jobs.Select(item => ToJobResponse(item.Job, dailyQuota, item.VideoId)).ToArray(),
+            dailyQuota);
+    }
 
-        foreach (var job in unfinished)
-        {
-            var outputPath = Path.Combine(_storagePath, $"{job.Id:N}.mp4");
-            if (File.Exists(outputPath))
-            {
-                job.Status = "Completed";
-                job.OutputFileName = Path.GetFileName(outputPath);
-                job.InputImageDataUrl = null;
-                job.UpdatedAt = DateTime.UtcNow;
-                continue;
-            }
+    public async Task<VideoJobResponse?> GetJobAsync(string userId, Guid jobId, CancellationToken cancellationToken)
+    {
+        var job = await db.VideoJobs.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == jobId && item.OwnerUserId == userId, cancellationToken);
+        if (job is null) return null;
+        var videoId = await db.GeneratedVideos.AsNoTracking()
+            .Where(video => video.JobId == job.Id && video.OwnerUserId == userId)
+            .Select(video => (Guid?)video.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        return ToJobResponse(job, await quota.GetUsageAsync(userId, cancellationToken), videoId);
+    }
 
-            job.Status = "Queued";
-            job.UpdatedAt = DateTime.UtcNow;
-            if (!queue.TryEnqueue(job.Id))
-            {
-                job.Status = "Failed";
-                job.Error = "The saved video queue exceeds its capacity. Delete older pending jobs before retrying.";
-                job.InputImageDataUrl = null;
-                logger.LogError("Could not restore queued video job {VideoJobId}; the queue is full.", job.Id);
-            }
-        }
+    public async Task<VideoMetadataResponse?> GetVideoAsync(
+        string userId,
+        Guid videoId,
+        CancellationToken cancellationToken)
+    {
+        var video = await db.GeneratedVideos.AsNoTracking()
+            .Where(item => item.Id == videoId && item.OwnerUserId == userId)
+            .Select(item => new { Video = item, Job = item.Job })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (video?.Job is null) return null;
+        return ToVideoResponse(video.Video, video.Job);
+    }
 
+    public async Task<string?> GetDownloadPathAsync(string userId, Guid videoId, CancellationToken cancellationToken)
+    {
+        var exists = await db.GeneratedVideos.AsNoTracking()
+            .AnyAsync(video => video.Id == videoId && video.OwnerUserId == userId, cancellationToken);
+        if (!exists) return null;
+        var path = storage.GetVideoPath(videoId);
+        return File.Exists(path) ? path : throw new FileNotFoundException("The generated MP4 is missing from video storage.", path);
+    }
+
+    public async Task<bool> DeleteVideoAsync(string userId, Guid videoId, CancellationToken cancellationToken)
+    {
+        var video = await db.GeneratedVideos
+            .Include(item => item.Job)
+            .FirstOrDefaultAsync(item => item.Id == videoId && item.OwnerUserId == userId, cancellationToken);
+        if (video?.Job is null) return false;
+        storage.DeleteVideo(videoId);
+        db.VideoJobs.Remove(video.Job);
         await db.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
-    private async Task ProcessJobAsync(Guid jobId, CancellationToken stoppingToken)
+    public async Task<CancelVideoJobOutcome> CancelOrRemoveJobAsync(
+        string userId,
+        Guid jobId,
+        CancellationToken cancellationToken)
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ShikaneDbContext>();
-        var job = await db.VideoJobs.FindAsync([jobId], stoppingToken);
-        if (job is null || job.Status != "Queued") return;
-
-        job.Status = "Processing";
-        job.Error = null;
-        job.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(stoppingToken);
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        timeout.CancelAfter(JobTimeout);
-        var cancellationToken = timeout.Token;
-        var outputPath = Path.Combine(_storagePath, $"{job.Id:N}.mp4");
-        var tempPath = Path.Combine(_storagePath, $"{job.Id:N}.tmp");
-
-        try
-        {
-            var videoUrl = await RequestVideoAsync(job, cancellationToken);
-            await DownloadVideoAsync(videoUrl, tempPath, cancellationToken);
-            File.Move(tempPath, outputPath, overwrite: true);
-
-            job.OutputFileName = Path.GetFileName(outputPath);
-            job.Status = "Completed";
-            job.InputImageDataUrl = null;
-            job.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(stoppingToken);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            job.Status = "Queued";
-            job.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
-            if (File.Exists(outputPath)) File.Delete(outputPath);
-            job.Status = "Failed";
-            job.Error = ex is OperationCanceledException
-                ? "Video generation timed out. The public Space may be busy; please try again."
-                : LimitError(ex.Message);
-            job.InputImageDataUrl = null;
-            job.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(CancellationToken.None);
-            logger.LogError(ex, "Video job {VideoJobId} failed.", jobId);
-        }
-    }
-
-    private async Task<Uri> RequestVideoAsync(VideoJob job, CancellationToken cancellationToken)
-    {
-        var spaceUrl = new Uri(options.Value.SpaceUrl, UriKind.Absolute);
-        if (spaceUrl.Scheme != Uri.UriSchemeHttps ||
-            !spaceUrl.Host.EndsWith(".hf.space", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The configured video provider must be an HTTPS Hugging Face Space.");
-        var client = httpClientFactory.CreateClient("HuggingFaceVideo");
-        var image = job.InputImageDataUrl is null
-            ? null
-            : new
-            {
-                url = job.InputImageDataUrl,
-                orig_name = "reference-image",
-                mime_type = GetImageMimeType(job.InputImageDataUrl),
-                meta = new { _type = "gradio.FileData" }
-            };
-        var styleDescription = job.Style switch
-        {
-            "2D" => "2D animation",
-            "3D" => "3D animation",
-            "Cartoon" => "cartoon animation",
-            "Anime" => "anime",
-            "Cinematic" => "cinematic animation",
-            "Realistic" => "realistic animation",
-            _ => throw new InvalidOperationException("The saved video style is unsupported.")
-        };
-        var stylePrompt = $"{styleDescription}. {job.Prompt}";
-        var requestData = new object?[]
-        {
-            stylePrompt, image, job.Width, job.Height, 25 + 24 * (job.DurationSeconds - 1), 30, 5.0, job.Seed
-        };
-
-        using var startResponse = await client.PostAsJsonAsync(
-            new Uri(spaceUrl, "gradio_api/call/generate_video"),
-            new { data = requestData },
+        var job = await db.VideoJobs.AsNoTracking().FirstOrDefaultAsync(
+            item => item.Id == jobId && item.OwnerUserId == userId,
             cancellationToken);
-        if (!startResponse.IsSuccessStatusCode)
+        if (job is null) return CancelVideoJobOutcome.NotFound;
+        if (job.Status == "Completed") return CancelVideoJobOutcome.AlreadyCompleted;
+        if (job.Status is "Processing" or "Cancelling")
         {
-            var detail = await startResponse.Content.ReadAsStringAsync(cancellationToken);
-            throw new HttpRequestException($"The public video Space rejected the request ({(int)startResponse.StatusCode}): {LimitError(detail)}");
-        }
-
-        using var startJson = await JsonDocument.ParseAsync(
-            await startResponse.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-        if (!startJson.RootElement.TryGetProperty("event_id", out var eventIdElement))
-            throw new InvalidOperationException("The public video Space returned no queue event ID.");
-
-        var eventId = eventIdElement.GetString();
-        if (string.IsNullOrWhiteSpace(eventId))
-            throw new InvalidOperationException("The public video Space returned an empty queue event ID.");
-
-        using var eventResponse = await client.GetAsync(
-            new Uri(spaceUrl, $"gradio_api/call/generate_video/{Uri.EscapeDataString(eventId)}"),
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        if (!eventResponse.IsSuccessStatusCode)
-            throw new HttpRequestException($"Could not follow the public video Space queue ({(int)eventResponse.StatusCode}).");
-
-        await using var eventStream = await eventResponse.Content.ReadAsStreamAsync(cancellationToken);
-        using var reader = new StreamReader(eventStream);
-        string? eventName = null;
-        string? eventData = null;
-        while (await reader.ReadLineAsync(cancellationToken) is { } line)
-        {
-            if (line.StartsWith("event:", StringComparison.Ordinal))
-                eventName = line[6..].Trim();
-            else if (line.StartsWith("data:", StringComparison.Ordinal))
-                eventData = line[5..].Trim();
-            else if (line.Length == 0 && eventData is not null)
+            if (job.Status == "Processing")
             {
-                if (eventName == "error")
-                    throw new InvalidOperationException($"The public video Space failed: {LimitError(eventData)}");
-                if (eventName == "complete")
-                    return ParseVideoUrl(eventData, spaceUrl);
-                eventName = null;
-                eventData = null;
+                var updated = await db.VideoJobs
+                    .Where(item => item.Id == jobId && item.OwnerUserId == userId && item.Status == "Processing")
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.Status, "Cancelling")
+                        .SetProperty(item => item.CurrentStage, "Cancelling")
+                        .SetProperty(item => item.Error, "Generation cancellation was requested.")
+                        .SetProperty(item => item.UpdatedAt, DateTime.UtcNow), cancellationToken);
+                if (updated == 0)
+                    return await CancelOrRemoveJobAsync(userId, jobId, cancellationToken);
             }
+            cancellationRegistry.Cancel(jobId);
+            return CancelVideoJobOutcome.CancellationRequested;
         }
-
-        if (eventName == "error" && eventData is not null)
-            throw new InvalidOperationException($"The public video Space failed: {LimitError(eventData)}");
-        if (eventName == "complete" && eventData is not null)
-            return ParseVideoUrl(eventData, spaceUrl);
-        throw new InvalidOperationException("The public video Space ended its queue response without a completed video.");
-    }
-
-    private async Task DownloadVideoAsync(Uri videoUrl, string destination, CancellationToken cancellationToken)
-    {
-        var client = httpClientFactory.CreateClient("HuggingFaceVideo");
-        using var response = await client.GetAsync(videoUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The video Space could not provide the completed video ({(int)response.StatusCode}).");
-        if (response.Content.Headers.ContentLength is > MaxVideoBytes)
-            throw new InvalidOperationException("The generated video exceeds the 250 MB storage limit.");
-
-        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await using var destinationStream = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-        var header = new byte[8];
-        var headerBytes = 0;
-        while (headerBytes < header.Length)
+        if (job.Status == "Queued")
         {
-            var read = await source.ReadAsync(header.AsMemory(headerBytes), cancellationToken);
-            if (read == 0) break;
-            headerBytes += read;
+            var updated = await db.VideoJobs
+                .Where(item => item.Id == jobId && item.OwnerUserId == userId && item.Status == "Queued")
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.Status, "Cancelled")
+                    .SetProperty(item => item.CurrentStage, "Cancelled")
+                    .SetProperty(item => item.Error, "Generation was cancelled by the user.")
+                    .SetProperty(item => item.InputImageDataUrl, (string?)null)
+                    .SetProperty(item => item.UpdatedAt, DateTime.UtcNow), cancellationToken);
+            if (updated == 0)
+                return await CancelOrRemoveJobAsync(userId, jobId, cancellationToken);
+            await VideoQuotaService.ReleaseAsync(db, job.Id, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            cancellationRegistry.Cancel(jobId);
+            return CancelVideoJobOutcome.Cancelled;
         }
-        if (headerBytes < header.Length || !header.AsSpan(4, 4).SequenceEqual("ftyp"u8))
-            throw new InvalidOperationException("The public video Space did not return a valid MP4 file.");
 
-        var buffer = new byte[81920];
-        long total = headerBytes;
-        await destinationStream.WriteAsync(header.AsMemory(0, headerBytes), cancellationToken);
-        int bytesRead;
-        while ((bytesRead = await source.ReadAsync(buffer, cancellationToken)) > 0)
+        await VideoQuotaService.ReleaseAsync(db, job.Id, cancellationToken);
+        db.VideoJobs.Remove(job);
+        await db.SaveChangesAsync(cancellationToken);
+        return CancelVideoJobOutcome.Removed;
+    }
+
+    internal static VideoJobResponse ToJobResponse(
+        VideoJob job,
+        VideoQuotaResponse dailyQuota,
+        Guid? videoId = null) =>
+        new(
+            job.Id,
+            job.Prompt,
+            job.Style,
+            job.AspectRatio,
+            job.Resolution,
+            job.DurationSeconds,
+            job.Width,
+            job.Height,
+            job.Seed,
+            job.NarrationEnabled,
+            job.SubtitlesEnabled,
+            job.Status,
+            job.Progress,
+            job.CurrentStage,
+            job.Error,
+            videoId,
+            videoId is { } id ? $"/api/video/{id}/file" : null,
+            new DateTimeOffset(DateTime.SpecifyKind(job.CreatedAt, DateTimeKind.Utc)),
+            new DateTimeOffset(DateTime.SpecifyKind(job.UpdatedAt, DateTimeKind.Utc)),
+            dailyQuota);
+
+    private static VideoMetadataResponse ToVideoResponse(GeneratedVideo video, VideoJob job) =>
+        new(
+            video.Id,
+            job.Id,
+            job.Prompt,
+            job.Style,
+            job.AspectRatio,
+            job.Resolution,
+            job.Width,
+            job.Height,
+            video.DurationSeconds,
+            $"/api/video/{video.Id}/file",
+            $"/api/video/{video.Id}/download",
+            new DateTimeOffset(DateTime.SpecifyKind(video.CreatedAt, DateTimeKind.Utc)));
+}
+
+public sealed record VideoCreateOutcome(
+    VideoJobResponse? Job,
+    VideoQuotaResponse Quota,
+    string? Error,
+    bool QuotaExhausted,
+    bool QueueFull);
+
+public enum CancelVideoJobOutcome
+{
+    NotFound,
+    AlreadyCompleted,
+    CancellationRequested,
+    Cancelled,
+    Removed
+}
+
+public sealed class VideoRequestException(string message) : Exception(message);
+public sealed class VideoProviderUnavailableException(string message) : Exception(message);
+
+public sealed class VideoCancellationRegistry
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, CancellationTokenSource> _active = new();
+
+    public void Register(Guid jobId, CancellationTokenSource cancellation) => _active[jobId] = cancellation;
+
+    public void Remove(Guid jobId) => _active.TryRemove(jobId, out _);
+
+    public void Cancel(Guid jobId)
+    {
+        if (_active.TryGetValue(jobId, out var cancellation))
         {
-            total += bytesRead;
-            if (total > MaxVideoBytes)
-                throw new InvalidOperationException("The generated video exceeds the 250 MB storage limit.");
-            await destinationStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+            try { cancellation.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
-        if (total == 0)
-            throw new InvalidOperationException("The video Space returned an empty video file.");
     }
-
-    private static Uri ParseVideoUrl(string eventData, Uri spaceUrl)
-    {
-        using var result = JsonDocument.Parse(eventData);
-        var outputs = result.RootElement;
-        if (outputs.ValueKind == JsonValueKind.Object && outputs.TryGetProperty("data", out var data))
-            outputs = data;
-        if (outputs.ValueKind != JsonValueKind.Array || outputs.GetArrayLength() == 0)
-            throw new InvalidOperationException("The public video Space returned an unexpected result.");
-
-        var output = outputs[0];
-        if (!output.TryGetProperty("video", out var video) ||
-            video.ValueKind != JsonValueKind.Object ||
-            !video.TryGetProperty("url", out var urlElement) ||
-            string.IsNullOrWhiteSpace(urlElement.GetString()))
-            throw new InvalidOperationException("The public video Space did not provide a downloadable video URL.");
-
-        var url = urlElement.GetString()!;
-        var videoUri = Uri.TryCreate(url, UriKind.Absolute, out var absoluteUrl)
-            ? absoluteUrl
-            : new Uri(spaceUrl, url);
-        if (videoUri.Scheme != Uri.UriSchemeHttps ||
-            !string.Equals(videoUri.Host, spaceUrl.Host, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The public video Space returned a video URL outside its own HTTPS host.");
-        return videoUri;
-    }
-
-    private static string GetImageMimeType(string dataUrl)
-    {
-        var comma = dataUrl.IndexOf(',');
-        var header = comma > 0 ? dataUrl[..comma] : "";
-        return header.Contains("image/webp", StringComparison.OrdinalIgnoreCase) ? "image/webp"
-            : header.Contains("image/jpeg", StringComparison.OrdinalIgnoreCase) ? "image/jpeg"
-            : "image/png";
-    }
-
-    private static string LimitError(string value) =>
-        string.IsNullOrWhiteSpace(value) ? "The video provider returned an unspecified error." :
-        value.Length <= 2000 ? value : value[..2000];
 }

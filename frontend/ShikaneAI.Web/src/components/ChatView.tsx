@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { api, type Artifact, type Msg } from '../api'
+import type { Msg } from '../api'
 import { readImageFile } from '../imageUtils'
 import { LogoMark } from './Logo'
 
@@ -18,27 +18,18 @@ interface Props {
   busy: boolean
   webSearchConfigured: boolean
   imageAnalysisAvailable: boolean
-  selectedArtifactIds: string[]
-  onSend: (text: string, useWebSearch: boolean, imageDataUrl?: string | null, artifactIds?: string[]) => void
-  onToggleArtifact: (artifactId: string) => void
-  onSaveArtifact: (messageId: string, content?: string) => Promise<void>
+  onSend: (text: string, useWebSearch: boolean, imageDataUrl?: string | null) => void
   onStop: () => void
 }
 
 export default function ChatView({
   activeId, messages, busy, webSearchConfigured, imageAnalysisAvailable,
-  selectedArtifactIds, onSend, onToggleArtifact, onSaveArtifact, onStop,
+  onSend, onStop,
 }: Props) {
   const [text, setText] = useState('')
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
   const [imageError, setImageError] = useState('')
   const [useWebSearch, setUseWebSearch] = useState(false)
-  const [artifactChoices, setArtifactChoices] = useState<Artifact[]>([])
-  const [showArtifactPicker, setShowArtifactPicker] = useState(false)
-  const [artifactPickerLoading, setArtifactPickerLoading] = useState(false)
-  const [artifactError, setArtifactError] = useState('')
-  const [savingMessageId, setSavingMessageId] = useState<string | null>(null)
-  const [savedMessageIds, setSavedMessageIds] = useState<string[]>([])
   const endRef = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -66,7 +57,7 @@ export default function ChatView({
       return
     }
     setText('')
-    onSend(t, useWebSearch && Boolean(t), imageDataUrl, selectedArtifactIds)
+    onSend(t, useWebSearch && Boolean(t), imageDataUrl)
     setImageDataUrl(null)
     setImageError('')
   }
@@ -77,36 +68,6 @@ export default function ChatView({
     void readImageFile(file)
       .then(setImageDataUrl)
       .catch(error => setImageError(error instanceof Error ? error.message : 'Could not read the selected image.'))
-  }
-
-  const toggleArtifactPicker = async () => {
-    setShowArtifactPicker(value => !value)
-    if (artifactChoices.length > 0) return
-    setArtifactPickerLoading(true)
-    setArtifactError('')
-    try { setArtifactChoices(await api.artifacts()) }
-    catch (error) { setArtifactError(error instanceof Error ? error.message : 'Could not load artifacts.') }
-    finally { setArtifactPickerLoading(false) }
-  }
-
-  const saveResponse = async (message: Msg) => {
-    const messageId = message.serverId ?? message.id
-    const selection = window.getSelection()
-    const selected = selection?.toString().trim()
-    const selectedContainer = selection?.anchorNode?.parentElement?.closest('[data-assistant-message]')
-    const content = selected && selectedContainer?.getAttribute('data-assistant-message') === message.id
-      ? selected
-      : undefined
-    setSavingMessageId(message.id)
-    setArtifactError('')
-    try {
-      await onSaveArtifact(messageId, content)
-      setSavedMessageIds(current => [...new Set([...current, messageId])])
-    } catch (error) {
-      setArtifactError(error instanceof Error ? error.message : 'Could not save this response.')
-    } finally {
-      setSavingMessageId(null)
-    }
   }
 
   return (
@@ -151,13 +112,14 @@ export default function ChatView({
                   ) : (
                     <p className="mt-1 text-ink-soft" aria-live="polite">SHIKANE AI is thinking…</p>
                   )}
-                  {m.persisted && m.content && !m.error && (
-                    <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => void saveResponse(m)}
-                      disabled={savingMessageId === m.id || savedMessageIds.includes(m.serverId ?? m.id)}
-                      className="mt-2 rounded-md border border-rule px-2.5 py-1 text-xs text-ink-soft hover:bg-white disabled:opacity-50">
-                      {savingMessageId === m.id ? 'Saving…'
-                        : savedMessageIds.includes(m.serverId ?? m.id) ? 'Saved as artifact' : 'Save as artifact'}
-                    </button>
+                  {m.imageDataUrl && (
+                    <div className="mt-3 space-y-2">
+                      <img src={m.imageDataUrl} alt="AI-generated image" className="max-h-[32rem] max-w-full rounded-xl border border-rule object-contain" />
+                      <a href={m.imageDataUrl} download="shikane-ai-generated-image.jpg"
+                        className="inline-flex rounded-lg border border-rule bg-white px-3 py-2 text-sm hover:bg-mist-deep">
+                        Download image
+                      </a>
+                    </div>
                   )}
                 </div>
               </div>
@@ -194,39 +156,6 @@ export default function ChatView({
             <p className="mb-2 text-xs text-ink-soft">Unavailable until Tavily is configured on the API server.</p>
           )}
         </div>
-        <div className="mx-auto mb-2 max-w-3xl">
-          <button type="button" onClick={() => void toggleArtifactPicker()}
-            className="rounded-md border border-rule px-3 py-1.5 text-xs hover:bg-white">
-            {selectedArtifactIds.length ? `Attached artifacts (${selectedArtifactIds.length}/3)` : 'Attach artifact'}
-          </button>
-          {selectedArtifactIds.length > 0 && (
-            <p className="mt-1 text-xs text-ink-soft">Attached content is included as untrusted reference context for this conversation.</p>
-          )}
-          {showArtifactPicker && (
-            <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-rule bg-white p-3 shadow-sm">
-              <p className="mb-2 text-xs font-medium">Choose up to 3 saved artifacts</p>
-              {artifactPickerLoading ? <p className="text-xs text-ink-soft">Loading artifacts…</p>
-                : artifactChoices.length === 0 ? <p className="text-xs text-ink-soft">No saved artifacts yet.</p>
-                : <div className="space-y-2">
-                  {artifactChoices.map(artifact => {
-                    const checked = selectedArtifactIds.includes(artifact.id)
-                    return (
-                      <label key={artifact.id} className="flex items-start gap-2 text-sm">
-                        <input type="checkbox" checked={checked} disabled={!checked && selectedArtifactIds.length >= 3}
-                          onChange={() => onToggleArtifact(artifact.id)} className="mt-1 accent-patina" />
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{artifact.title}</span>
-                          <span className="block text-xs text-ink-soft">{artifact.category}</span>
-                        </span>
-                      </label>
-                    )
-                  })}
-                </div>}
-              {artifactError && <p className="mt-2 text-xs text-bronze" role="alert">{artifactError}</p>}
-            </div>
-          )}
-        </div>
-        {artifactError && !showArtifactPicker && <p className="mx-auto mb-2 max-w-3xl text-sm text-bronze" role="alert">{artifactError}</p>}
         <div className="mx-auto flex max-w-3xl items-end gap-3">
           <input
             ref={fileRef}

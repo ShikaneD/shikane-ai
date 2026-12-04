@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react'
-import type { Conv, Project } from '../api'
+import type { AuthenticatedUser, Conv, Project } from '../api'
 import { LogoMark, Wordmark } from './Logo'
 
 interface Props {
+  user: AuthenticatedUser
+  onSignOut: () => void
   conversations: Conv[]
   projects: Project[]
   activeId: string | null
   selectedProjectId: string | null
-  view: 'chat' | 'settings' | 'artifacts' | 'video'
+  view: 'chat' | 'settings' | 'video'
   search: string
   error: string
   onNew: () => void
@@ -19,15 +21,14 @@ interface Props {
   onPinProject: (project: Project) => void
   onMoveConversation: (conversationId: string, projectId: string | null) => void
   onSelectProject: (id: string | null) => void
-  onArtifacts: () => void
   onVideo: () => void
   onSettings: () => void
 }
 
 export default function Sidebar({
-  conversations, projects, activeId, selectedProjectId, view, search, error,
+  user, onSignOut, conversations, projects, activeId, selectedProjectId, view, search, error,
   onNew, onOpen, onDelete, onSearch, onCreateProject, onPinConversation,
-  onPinProject, onMoveConversation, onSelectProject, onArtifacts, onSettings,
+  onPinProject, onMoveConversation, onSelectProject, onSettings,
   onVideo,
 }: Props) {
   const [creatingProject, setCreatingProject] = useState(false)
@@ -108,10 +109,6 @@ export default function Sidebar({
       </div>
 
       <nav className="mt-4 flex-1 overflow-y-auto px-2 pb-3" aria-label="Conversation navigation">
-        <button onClick={onArtifacts}
-          className={`w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-ink-soft ${view === 'artifacts' ? 'bg-ink-soft' : ''}`}>
-          Artifacts
-        </button>
         <button onClick={onVideo}
           className={`mt-1 w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-ink-soft ${view === 'video' ? 'bg-ink-soft' : ''}`}>
           AI Video Studio
@@ -167,6 +164,11 @@ export default function Sidebar({
       </nav>
 
       <div className="border-t border-ink-line p-4">
+        <p className="truncate px-3 text-xs text-mist/60">{user.email}</p>
+        <button onClick={onSignOut}
+          className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm text-mist/80 hover:bg-ink-soft hover:text-white">
+          Sign out
+        </button>
         <button onClick={onSettings}
           className={`w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-ink-soft ${view === 'settings' ? 'bg-ink-soft' : ''}`}>
           Settings

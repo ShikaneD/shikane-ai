@@ -1,30 +1,76 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, streamChat, type Conv, type Msg, type Project } from './api'
+import { api, streamChat, type AuthenticatedUser, type Conv, type Msg, type Project } from './api'
 import Sidebar from './components/Sidebar'
 import ChatView from './components/ChatView'
 import Settings from './components/Settings'
-import ArtifactsView from './components/ArtifactsView'
 import VideoStudio from './components/VideoStudio'
+import AuthPage from './components/AuthPage'
 import { LogoMark, Wordmark } from './components/Logo'
 
 const uid = () => crypto.randomUUID()
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.'
 
 export default function App() {
+  const [user, setUser] = useState<AuthenticatedUser | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState('')
+
+  useEffect(() => {
+    api.currentUser()
+      .then(setUser)
+      .catch(error => {
+        const message = errorMessage(error)
+        if (message !== 'Request failed (401)' && message !== 'Request failed (403)')
+          setAuthError(message)
+      })
+      .finally(() => setAuthLoading(false))
+  }, [])
+
+  useEffect(() => {
+    const handleExpiredSession = () => {
+      setAuthError('Your session has expired. Sign in again to continue.')
+      setUser(null)
+    }
+    window.addEventListener('shikane:unauthorized', handleExpiredSession)
+    return () => window.removeEventListener('shikane:unauthorized', handleExpiredSession)
+  }, [])
+
+  if (authLoading) {
+    return <main className="flex min-h-full items-center justify-center bg-mist text-sm text-ink-soft">Loading your workspace…</main>
+  }
+  if (!user) return <AuthPage initialError={authError} onAuthenticated={setUser} />
+
+  return <Workspace user={user} onSignOut={async () => {
+    await api.signOut()
+    setUser(null)
+    setAuthError('')
+  }} />
+}
+
+function Workspace({ user, onSignOut }: { user: AuthenticatedUser; onSignOut: () => Promise<void> }) {
   const [conversations, setConversations] = useState<Conv[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Msg[]>([])
-  const [artifactIds, setArtifactIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [webSearchConfigured, setWebSearchConfigured] = useState(false)
   const [imageAnalysisAvailable, setImageAnalysisAvailable] = useState(false)
-  const [view, setView] = useState<'chat' | 'settings' | 'artifacts' | 'video'>('chat')
+  const [view, setView] = useState<'chat' | 'settings' | 'video'>('chat')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [navigationError, setNavigationError] = useState('')
+  const [accountError, setAccountError] = useState('')
   const [menu, setMenu] = useState(false)
   const abort = useRef<AbortController | null>(null)
+
+  const handleSignOut = async () => {
+    try {
+      await onSignOut()
+      setAccountError('')
+    } catch (error) {
+      setAccountError(errorMessage(error))
+    }
+  }
 
   const refreshConversations = useCallback(async () => {
     try {
@@ -74,7 +120,6 @@ export default function App() {
     abort.current?.abort()
     setActiveId(null)
     setMessages([])
-    setArtifactIds([])
     setView('chat')
     setMenu(false)
   }
@@ -85,7 +130,6 @@ export default function App() {
       const c = await api.conversation(id)
       setActiveId(id)
       setMessages(c.messages.map(message => ({ ...message, persisted: true })))
-      setArtifactIds(c.artifactIds)
       setSelectedProjectId(c.projectId)
       setView('chat')
       setMenu(false)
@@ -109,7 +153,6 @@ export default function App() {
     text: string,
     useWebSearch: boolean,
     imageDataUrl: string | null = null,
-    attachedArtifactIds: string[] = artifactIds,
   ) => {
     const message = text.trim() || (imageDataUrl ? 'Please describe and analyze this image.' : '')
     if (!message) return
@@ -126,11 +169,15 @@ export default function App() {
         message,
         useWebSearch,
         imageDataUrl,
-        artifactIds: attachedArtifactIds,
       }, (type, data) => {
         if (type === 'meta') setActiveId(data.conversationId)
         else if (type === 'token') patch(m => ({ ...m, content: m.content + data.text }))
-        else if (type === 'done') patch(m => ({ ...m, persisted: true, serverId: data.messageId }))
+        else if (type === 'done') patch(m => ({
+          ...m,
+          persisted: true,
+          serverId: data.messageId,
+          imageDataUrl: data.imageDataUrl ?? m.imageDataUrl,
+        }))
         else if (type === 'error') patch(m => ({ ...m, content: data.message, error: true }))
       }, ctl.signal)
     } catch (e: any) {
@@ -147,27 +194,8 @@ export default function App() {
     newChat()
   }
 
-  const saveResponseAsArtifact = async (messageId: string, content?: string) => {
-    await api.createArtifactFromMessage(messageId, content)
-  }
-
-  const toggleConversationArtifact = async (artifactId: string) => {
-    const attached = artifactIds.includes(artifactId)
-    try {
-      if (activeId) {
-        if (attached) await api.detachArtifact(activeId, artifactId)
-        else await api.attachArtifact(activeId, artifactId)
-      }
-      setArtifactIds(current => attached
-        ? current.filter(id => id !== artifactId)
-        : [...current, artifactId])
-    } catch (error) {
-      setNavigationError(errorMessage(error))
-    }
-  }
-
   const sidebar = (
-    <Sidebar conversations={conversations} projects={projects} activeId={activeId}
+    <Sidebar user={user} onSignOut={() => void handleSignOut()} conversations={conversations} projects={projects} activeId={activeId}
       selectedProjectId={selectedProjectId} view={view} search={search} error={navigationError}
       onNew={newChat} onOpen={open} onDelete={remove} onSearch={setSearch}
       onCreateProject={createProject}
@@ -200,7 +228,6 @@ export default function App() {
         setView('chat')
         setMenu(false)
       }}
-      onArtifacts={() => { setView('artifacts'); setMenu(false) }}
       onVideo={() => { setView('video'); setMenu(false) }}
       onSettings={() => { setView('settings'); setMenu(false) }} />
   )
@@ -224,15 +251,17 @@ export default function App() {
             </svg>
           </button>
           <LogoMark size={24} /><Wordmark />
+          <button onClick={() => void handleSignOut()} className="ml-auto text-sm text-ink-soft hover:text-bronze">
+            Sign out
+          </button>
         </header>
+        {accountError && <p className="px-4 py-2 text-sm text-bronze" role="alert">{accountError}</p>}
         <div className={`min-h-0 flex-1 ${view === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
-          {view === 'settings' ? <Settings /> : view === 'artifacts'
-            ? <ArtifactsView projects={projects} onOpenConversation={open} />
+          {view === 'settings' ? <Settings />
             : view === 'video' ? <VideoStudio />
             : <ChatView activeId={activeId} messages={messages} busy={busy} webSearchConfigured={webSearchConfigured}
-                imageAnalysisAvailable={imageAnalysisAvailable} selectedArtifactIds={artifactIds}
-                onSend={send} onToggleArtifact={toggleConversationArtifact}
-                onSaveArtifact={saveResponseAsArtifact} onStop={() => abort.current?.abort()} />}
+                imageAnalysisAvailable={imageAnalysisAvailable}
+                onSend={send} onStop={() => abort.current?.abort()} />}
         </div>
       </main>
     </div>

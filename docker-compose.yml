@@ -17,13 +17,24 @@ services:
     environment:
       ConnectionStrings__Default: Server=db,1433;Database=ShikaneAI;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True
       Llm__ApiKey: ${GROQ_API_KEY:-}
-      Llm__Model: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      Llm__Model: ${GROQ_MODEL:-openai/gpt-oss-120b}
       Llm__VisionModel: ${GROQ_VISION_MODEL:-qwen/qwen3.8-27b}
+      CloudflareImageGeneration__Enabled: ${CLOUDFLARE_IMAGE_GENERATION_ENABLED:-false}
+      CloudflareImageGeneration__FreePlanConfirmed: ${CLOUDFLARE_WORKERS_FREE_PLAN_CONFIRMED:-false}
+      CloudflareImageGeneration__AccountId: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CloudflareImageGeneration__ApiToken: ${CLOUDFLARE_API_TOKEN:-}
       VideoGeneration__StoragePath: /app/videos
+      VideoGeneration__QueueCapacity: ${VIDEO_QUEUE_CAPACITY:-100}
+      VideoGeneration__MaxConcurrentJobs: ${VIDEO_MAX_CONCURRENT_JOBS:-1}
+      VideoGeneration__JobTimeoutMinutes: ${VIDEO_JOB_TIMEOUT_MINUTES:-360}
+      VideoGeneration__MaxRenderAttempts: ${VIDEO_MAX_RENDER_ATTEMPTS:-2}
+      VideoGeneration__StorageRetentionDays: ${VIDEO_STORAGE_RETENTION_DAYS:-0}
+      VideoGeneration__StorageCleanupIntervalHours: ${VIDEO_STORAGE_CLEANUP_INTERVAL_HOURS:-24}
+      DataProtection__KeyPath: /app/keys
       Tavily__ApiKey: ${TAVILY_API_KEY:-}
       Cors__Origins__0: http://localhost:8081
     ports: ["5080:8080"]
-    volumes: [shikane-ai-videos:/app/videos]
+    volumes: [shikane-ai-videos:/app/videos, shikane-ai-auth-keys:/app/keys]
 
   web:
     image: shikanedev/shikane-ai:web-latest
@@ -35,3 +46,4 @@ services:
 volumes:
   shikane-ai-data:
   shikane-ai-videos:
+  shikane-ai-auth-keys:
